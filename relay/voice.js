@@ -175,7 +175,9 @@ export function dailyLimitSeconds(env) {
 }
 
 // Why xAI refused the session, in words short enough for the device's status line.
-function upstreamError(status) {
+function upstreamError(status, detail = "") {
+  // xAI answers a wrong key with 400 "Incorrect API key provided", not 401.
+  if (status === 400 && /api key/i.test(detail)) return { code: "voice_key", message: "Grok API key rejected", status };
   if (status === 402) return { code: "voice_billing", message: "Grok credits used up", status };
   if (status === 401 || status === 403) return { code: "voice_key", message: "Grok API key rejected", status };
   if (status === 429) return { code: "voice_rate_limited", message: "Grok is rate limiting", status };
@@ -217,12 +219,13 @@ export async function handleVoice(req, env, ctx, stub) {
   let upstream;
   try {
     const resp = await fetch(`https://api.x.ai/v1/realtime?model=${model}`, {
-      headers: { Upgrade: "websocket", Authorization: `Bearer ${env.XAI_API_KEY}` },
+      headers: { Upgrade: "websocket", Authorization: `Bearer ${env.XAI_API_KEY.trim()}` },
     });
     upstream = resp.webSocket;
     if (!upstream) {
-      console.log(JSON.stringify({ ev: "upstream_failed", status: resp.status }));
-      safeSend(dev, JSON.stringify({ type: "error", error: upstreamError(resp.status) }));
+      const detail = (await resp.text().catch(() => "")).slice(0, 300);
+      console.log(JSON.stringify({ ev: "upstream_failed", status: resp.status, detail }));
+      safeSend(dev, JSON.stringify({ type: "error", error: { ...upstreamError(resp.status, detail), detail } }));
       safeClose(dev, 1011, "upstream unavailable");
       return new Response(null, { status: 101, webSocket: client });
     }

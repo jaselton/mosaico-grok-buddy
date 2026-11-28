@@ -53,7 +53,7 @@ async function look(req, env, stub) {
   const question = (req.headers.get("x-question") || "What do you see?").slice(0, 300);
   const r = await fetch("https://api.x.ai/v1/chat/completions", {
     method: "POST",
-    headers: { authorization: `Bearer ${env.XAI_API_KEY}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${env.XAI_API_KEY.trim()}`, "content-type": "application/json" },
     body: JSON.stringify({
       model: env.VISION_MODEL || DEFAULT_VISION_MODEL,
       max_tokens: 220,
