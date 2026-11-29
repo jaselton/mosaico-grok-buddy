@@ -251,12 +251,17 @@ export async function handleVoice(req, env, ctx, stub) {
     safeClose(dev, why === "budget" ? BUDGET_CLOSE_CODE : 1000, why);
   };
   // Hard stop at the session cap or when the day's remaining budget runs out.
+  // Only the daily budget sends daily_budget_exhausted (the device then stops
+  // listening for 30 min); hitting the per-session cap just ends this session.
+  const budgetBound = left <= maxSessionSec;
   const cap = setTimeout(() => {
     safeSend(dev, JSON.stringify({
       type: "error",
-      error: { code: "daily_budget_exhausted", message: "Voice time limit reached." },
+      error: budgetBound
+        ? { code: "daily_budget_exhausted", message: "Daily voice budget used up; back tomorrow." }
+        : { code: "session_time_limit", message: "Session time limit reached." },
     }));
-    finish("budget");
+    finish(budgetBound ? "budget" : "session_cap");
   }, Math.min(maxSessionSec, left) * 1000);
 
   const loc = placeOf(req.cf, env);
