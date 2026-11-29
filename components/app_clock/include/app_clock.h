@@ -25,6 +25,7 @@ typedef struct {
     uint16_t weather_hour[5], weather_htemp[5];
     uint16_t forecast_scene, forecast_canvas, forecast_title, forecast_upd;
     uint16_t forecast_day[5], forecast_pop[5], forecast_lo[5], forecast_hi[5];
+    uint16_t radar_scene, radar_canvas;
     uint16_t cal_scene, cal_canvas, cal_date, cal_allday, cal_when, cal_title, cal_sub, cal_upd;
     uint16_t cal_rt[4], cal_rn[4];
 } app_clock_ids_t;

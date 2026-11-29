@@ -71,3 +71,9 @@ wakeword/trained_models/
 wakeword/training_parameters.yaml
 wakeword/*.log
 wakeword/neg_*/
+
+# Radar street map: shows where home is (tools/make_radar_map.py)
+components/app_clock/radar_map.h
+
+# Draft GitHub issues (posted from here)
+issues/

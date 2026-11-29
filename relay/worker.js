@@ -10,6 +10,8 @@
 //   GET  /summary  device: one small JSON for the usage screen (voice, bot tasks, team)
 //   GET  /weather  device: current conditions, next 12 hours, next 3 days (weather.js)
 //   GET  /calendar device: the next week of events from CAL_ICS_URLS (calendar.js)
+//   GET  /home     device: lat/lon the radar screen is centred on (air.js)
+//   POST /air      device: nearby traffic in, airline + route labels out (air.js)
 //   GET  /health   open liveness check (no data)
 //
 // Secrets (wrangler secret put): DEVICE_TOKEN, BOT_TOKEN, XAI_API_KEY,
@@ -22,6 +24,7 @@ import { dailyLimitSeconds, handleVoice } from "./voice.js";
 import { teamUsage } from "./usage.js";
 import { weatherSummary } from "./weather.js";
 import { calendarSummary } from "./calendar.js";
+import { airLabels, home } from "./air.js";
 import { placeOf } from "./voice.js";
 
 const MAX_TASK_CHARS = 2000;
@@ -221,6 +224,19 @@ export default {
     if (url.pathname === "/weather" && req.method === "GET") {
       if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
       try { return json(await weatherSummary(req, env)); } catch { return json({ ok: false, error: "weather unavailable" }, 502); }
+    }
+
+    if (url.pathname === "/home" && req.method === "GET") {
+      if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
+      return json(home(req, env));
+    }
+
+    if (url.pathname === "/air" && req.method === "POST") {
+      if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
+      try { return json(await airLabels(req, env, await readJson(req))); } catch (err) {
+        console.log(JSON.stringify({ ev: "air_error", err: String(err) }));
+        return json({ ok: false, error: "air labels unavailable" }, 502);
+      }
     }
 
     if (url.pathname === "/calendar" && req.method === "GET") {

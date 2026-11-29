@@ -48,3 +48,11 @@ esp_err_t calendar_face_start(esp_gsp_handle_t ui, const calendar_face_ids_t *id
 void calendar_face_scene_changed(uint16_t scene_id);
 void calendar_face_set_next_handler(calendar_next_cb_t cb);
 void weather_face_scene_changed(uint16_t scene_id);
+/* Airspace radar screen (ADS-B via app_voice, labels from the relay). */
+typedef struct {
+    uint16_t scene, canvas;
+} radar_face_ids_t;
+esp_err_t radar_face_start(esp_gsp_handle_t ui, const radar_face_ids_t *ids);
+void radar_face_scene_changed(uint16_t scene_id);
+bool radar_face_input(int32_t x, int32_t y, bool pressed);
+bool radar_face_active(void);

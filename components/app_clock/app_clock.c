@@ -556,6 +556,9 @@ static bool on_input(esp_gsp_handle_t ui, int32_t x, int32_t y, bool pressed, vo
     if (workout_face_active()) {
         return workout_face_input(x, y, pressed);
     }
+    if (radar_face_active()) {
+        return radar_face_input(x, y, pressed);
+    }
     if (c.current_scene != c.scene) {
         return false;
     }
@@ -667,6 +670,7 @@ void app_clock_scene_changed(uint16_t scene_id)
     usage_face_scene_changed(scene_id);
     weather_face_scene_changed(scene_id);
     calendar_face_scene_changed(scene_id);
+    radar_face_scene_changed(scene_id);
     workout_face_scene_changed(scene_id);
     if (scene_id == c.scene && c.ui && c.bg) {
         /* Binds are scene-scoped and the scene is rebuilt on arrival, so the
@@ -726,6 +730,10 @@ esp_err_t app_clock_start(esp_gsp_handle_t ui, const app_clock_ids_t *ids)
     memcpy(kids.rn, ids->cal_rn, sizeof(kids.rn));
     if (calendar_face_start(ui, &kids) != ESP_OK) {
         ESP_LOGW(TAG, "calendar screen unavailable");
+    }
+    const radar_face_ids_t rids = { ids->radar_scene, ids->radar_canvas };
+    if (radar_face_start(ui, &rids) != ESP_OK) {
+        ESP_LOGW(TAG, "radar screen unavailable");
     }
     const workout_face_ids_t wids = { ids->workout_scene, ids->workout_canvas, ids->workout_title,
                                       ids->workout_phase, ids->workout_digits, ids->workout_round,

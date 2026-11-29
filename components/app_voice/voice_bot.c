@@ -5,6 +5,7 @@
  * for answers (GET /results) - every few seconds while a task is outstanding,
  * otherwise once a minute. Results are reported through the callback.
  */
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -54,7 +55,19 @@ static struct {
     volatile bool weather_wanted;
     voice_summary_cb_t weather_cb;
     void *weather_ctx;
+    volatile bool air_wanted;
+    voice_summary_cb_t air_cb;
+    void *air_ctx;
+    float home_lat, home_lon;
+    bool have_home;
+    uint8_t air_feed;          /* feed to try first: 0 adsb.fi, 1 adsb.lol */
+    char *feed;                /* raw ADS-B response (PSRAM) */
+    size_t feed_len;
 } b;
+
+#define FEED_MAX   (128 * 1024)
+#define AIR_NM     14          /* radar corners are 13.6 nm out */
+#define AIR_ROWS   14
 
 static esp_err_t on_http(esp_http_client_event_t *e)
 {
@@ -63,6 +76,17 @@ static esp_err_t on_http(esp_http_client_event_t *e)
         const size_t n = (size_t)e->data_len < room ? (size_t)e->data_len : room;
         memcpy(b.resp + b.resp_len, e->data, n);
         b.resp_len += n;
+    }
+    return ESP_OK;
+}
+
+static esp_err_t on_feed(esp_http_client_event_t *e)
+{
+    if (e->event_id == HTTP_EVENT_ON_DATA && e->data_len > 0) {
+        const size_t room = FEED_MAX - 1 - b.feed_len;
+        const size_t n = (size_t)e->data_len < room ? (size_t)e->data_len : room;
+        memcpy(b.feed + b.feed_len, e->data, n);
+        b.feed_len += n;
     }
     return ESP_OK;
 }
@@ -231,6 +255,244 @@ static void fetch_calendar(void)
     }
 }
 
+/* ---- airspace (radar screen) ----------------------------------------------- */
+
+/* Community ADS-B feeds refuse Cloudflare, so the device asks them directly
+ * (only while the radar shows, every 10 s), then the relay labels the list. */
+static bool get_home(void)
+{
+    if (b.have_home) {
+        return true;
+    }
+    if (request(HTTP_METHOD_GET, "/home", NULL) != 200) {
+        return false;
+    }
+    cJSON *o = cJSON_Parse(b.resp);
+    const cJSON *la = cJSON_GetObjectItemCaseSensitive(o, "lat"), *lo = cJSON_GetObjectItemCaseSensitive(o, "lon");
+    if (cJSON_IsNumber(la) && cJSON_IsNumber(lo)) {
+        b.home_lat = (float)la->valuedouble;
+        b.home_lon = (float)lo->valuedouble;
+        b.have_home = true;
+    }
+    cJSON_Delete(o);
+    return b.have_home;
+}
+
+static bool get_feed(int which)
+{
+    char url[128];
+    if (which == 0) {
+        snprintf(url, sizeof(url), "https://opendata.adsb.fi/api/v2/lat/%.4f/lon/%.4f/dist/%d", b.home_lat, b.home_lon, AIR_NM);
+    } else {
+        snprintf(url, sizeof(url), "https://api.adsb.lol/v2/point/%.4f/%.4f/%d", b.home_lat, b.home_lon, AIR_NM);
+    }
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .timeout_ms = 8000,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .event_handler = on_feed,
+        .buffer_size = 2048,
+        .user_agent = "grok-desk-buddy/1.0 (private desk display; polls every 10 s while the radar shows)",
+    };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) {
+        return false;
+    }
+    b.feed_len = 0;
+    const esp_err_t err = esp_http_client_perform(c);
+    const int status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
+    esp_http_client_cleanup(c);
+    b.feed[b.feed_len] = '\0';
+    if (status != 200) {
+        ESP_LOGW(TAG, "air feed %d: %s HTTP %d", which, esp_err_to_name(err), status);
+    }
+    return status == 200 && b.feed_len < FEED_MAX - 1;
+}
+
+typedef struct {
+    const char *hex, *cs, *type, *reg, *desc, *cat;
+    float x, y, d;
+    int trk, alt100, gs, vr;
+} air_row_t;
+
+static const char *jstr(const cJSON *o, const char *k)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k);
+    return cJSON_IsString(v) && v->valuestring ? v->valuestring : "";
+}
+
+static bool jnum(const cJSON *o, const char *k, double *out)
+{
+    const cJSON *v = cJSON_GetObjectItemCaseSensitive(o, k);
+    if (!cJSON_IsNumber(v)) {
+        return false;
+    }
+    *out = v->valuedouble;
+    return true;
+}
+
+static void fetch_air(void)
+{
+    b.air_wanted = false;
+    char *out = NULL;
+    if (!get_home()) {
+        goto done;
+    }
+    bool ok = false;
+    for (int k = 0; k < 2 && !ok; ++k) {
+        const int f = (b.air_feed + k) % 2;
+        ok = get_feed(f);
+        if (!ok) {
+            b.air_feed = (uint8_t)((f + 1) % 2);
+        }
+    }
+    if (!ok) {
+        goto done;
+    }
+    /* Small allocations land in internal RAM, which the display needs: never
+     * parse the whole feed at once. Walk the aircraft array and parse one
+     * aircraft object at a time, keeping only the numbers and short strings. */
+    /* Scratch in PSRAM: internal RAM is the display's headroom. */
+    static air_row_t *r;
+    static char (*strs)[6][24];
+    if (!r) {
+        r = heap_caps_calloc(64, sizeof(*r), MALLOC_CAP_SPIRAM);
+        strs = heap_caps_calloc(64, sizeof(*strs), MALLOC_CAP_SPIRAM);
+    }
+    if (!r || !strs) {
+        goto done;
+    }
+    int n = 0;
+    const float k = cosf(b.home_lat * (float)M_PI / 180.0f);
+    const char *arr = strstr(b.feed, "\"aircraft\"");
+    if (!arr) {
+        arr = strstr(b.feed, "\"ac\"");
+    }
+    arr = arr ? strchr(arr, '[') : NULL;
+    const char *q = arr ? arr + 1 : NULL;
+    while (q && *q && n < 64) {
+        while (*q && *q != '{' && *q != ']') {
+            ++q;
+        }
+        if (*q != '{') {
+            break;
+        }
+        const char *start = q;
+        int depth = 0;
+        bool in_str = false;
+        for (; *q; ++q) {
+            if (in_str) {
+                if (*q == '\\' && q[1]) {
+                    ++q;
+                } else if (*q == '"') {
+                    in_str = false;
+                }
+            } else if (*q == '"') {
+                in_str = true;
+            } else if (*q == '{') {
+                ++depth;
+            } else if (*q == '}' && --depth == 0) {
+                ++q;
+                break;
+            }
+        }
+        if (depth) {
+            break;   /* truncated */
+        }
+        cJSON *a = cJSON_ParseWithLength(start, (size_t)(q - start));
+        if (!a) {
+            continue;
+        }
+        double lat, lon, v;
+        if (!jnum(a, "lat", &lat) || !jnum(a, "lon", &lon) || !*jstr(a, "hex") ||
+            (jnum(a, "seen_pos", &v) && v > 60) || cJSON_IsString(cJSON_GetObjectItemCaseSensitive(a, "alt_baro"))) {
+            cJSON_Delete(a);   /* no position, stale, or on the ground */
+            continue;
+        }
+        air_row_t *p = &r[n];
+        p->x = ((float)lon - b.home_lon) * 60.0f * k;
+        p->y = ((float)lat - b.home_lat) * 60.0f;
+        p->d = hypotf(p->x, p->y);
+        if (p->d > AIR_NM) {
+            cJSON_Delete(a);
+            continue;
+        }
+        const char *src[6] = { jstr(a, "hex"), jstr(a, "flight"), jstr(a, "t"), jstr(a, "r"), jstr(a, "desc"), jstr(a, "category") };
+        for (int i = 0; i < 6; ++i) {
+            strlcpy(strs[n][i], src[i], sizeof(strs[n][i]));
+        }
+        p->hex = strs[n][0];
+        p->type = strs[n][2];
+        p->reg = strs[n][3];
+        p->desc = strs[n][4];
+        p->cat = strs[n][5];
+        p->cs = *strs[n][1] ? strs[n][1] : (*p->reg ? p->reg : p->hex);
+        p->alt100 = jnum(a, "alt_baro", &v) || jnum(a, "alt_geom", &v) ? (int)lround(v / 100.0) : -1;
+        p->gs = jnum(a, "gs", &v) ? (int)lround(v) : -1;
+        p->trk = jnum(a, "track", &v) ? ((int)lround(v) + 360) % 360 : -1;
+        double vr = 0;
+        if (!jnum(a, "baro_rate", &vr)) {
+            jnum(a, "geom_rate", &vr);
+        }
+        p->vr = vr <= -300 ? -1 : (vr >= 300 ? 1 : 0);
+        cJSON_Delete(a);
+        ++n;
+    }
+    for (int i = 1; i < n; ++i) {   /* closest first */
+        air_row_t t = r[i];
+        int j = i - 1;
+        while (j >= 0 && r[j].d > t.d) {
+            r[j + 1] = r[j];
+            --j;
+        }
+        r[j + 1] = t;
+    }
+    if (n > AIR_ROWS) {
+        n = AIR_ROWS;
+    }
+    cJSON *o = cJSON_CreateObject();
+    cJSON *rows = cJSON_AddArrayToObject(o, "p");
+    for (int i = 0; i < n; ++i) {
+        char cs[10];
+        strlcpy(cs, r[i].cs, sizeof(cs));
+        for (char *q = cs + strlen(cs); q > cs && q[-1] == ' ';) {
+            *--q = '\0';
+        }
+        cJSON *q = cJSON_CreateArray();
+        cJSON_AddItemToArray(q, cJSON_CreateString(r[i].hex));
+        cJSON_AddItemToArray(q, cJSON_CreateString(cs));
+        cJSON_AddItemToArray(q, cJSON_CreateNumber(lroundf(r[i].x * 10)));
+        cJSON_AddItemToArray(q, cJSON_CreateNumber(lroundf(r[i].y * 10)));
+        cJSON_AddItemToArray(q, cJSON_CreateNumber(r[i].trk));
+        cJSON_AddItemToArray(q, cJSON_CreateNumber(r[i].alt100));
+        cJSON_AddItemToArray(q, cJSON_CreateNumber(r[i].gs));
+        cJSON_AddItemToArray(q, cJSON_CreateNumber(r[i].vr));
+        cJSON_AddItemToArray(q, cJSON_CreateString(r[i].type));
+        cJSON_AddItemToArray(q, cJSON_CreateString(r[i].reg));
+        cJSON_AddItemToArray(q, cJSON_CreateString(r[i].desc));
+        cJSON_AddItemToArray(q, cJSON_CreateString(r[i].cat));
+        cJSON_AddItemToArray(rows, q);
+    }
+    char *body = cJSON_PrintUnformatted(o);
+    /* Labels are a bonus: the radar still shows traffic if the relay is slow. */
+    if (body && n && request(HTTP_METHOD_POST, "/air", body) == 200) {
+        cJSON *lab = cJSON_Parse(b.resp);
+        cJSON *rr = cJSON_DetachItemFromObjectCaseSensitive(lab, "r");
+        if (rr) {
+            cJSON_AddItemToObject(o, "r", rr);
+        }
+        cJSON_Delete(lab);
+    }
+    cJSON_free(body);
+    out = cJSON_PrintUnformatted(o);
+    cJSON_Delete(o);
+done:
+    if (b.air_cb) {
+        b.air_cb(out, b.air_ctx);
+    }
+    cJSON_free(out);
+}
+
 static void bot_task(void *arg)
 {
     (void)arg;
@@ -265,6 +527,9 @@ static void bot_task(void *arg)
         if (b.calendar_wanted && voice_wifi_wait_connected(0)) {
             fetch_calendar();
         }
+        if (b.air_wanted && voice_wifi_wait_connected(0)) {
+            fetch_air();
+        }
         const int64_t now = esp_timer_get_time();
         if (now >= next_poll_us) {
             if (voice_wifi_wait_connected(0)) {
@@ -290,8 +555,9 @@ esp_err_t voice_bot_start(const char *base_url, const char *token, voice_bot_cb_
     b.cb = cb;
     b.ctx = ctx;
     b.resp = heap_caps_malloc(RESP_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    b.feed = heap_caps_malloc(FEED_MAX, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     b.q = xQueueCreate(4, sizeof(job_t));
-    if (!b.resp || !b.q) {
+    if (!b.resp || !b.feed || !b.q) {
         return ESP_ERR_NO_MEM;
     }
     if (xTaskCreateWithCaps(bot_task, "voice_bot", 12288, NULL, 4, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
@@ -373,4 +639,15 @@ void voice_bot_request_calendar(void)
 void voice_bot_request_weather(void)
 {
     b.weather_wanted = true;
+}
+
+void voice_bot_set_air_cb(voice_summary_cb_t cb, void *ctx)
+{
+    b.air_ctx = ctx;
+    b.air_cb = cb;
+}
+
+void voice_bot_request_air(void)
+{
+    b.air_wanted = true;
 }
