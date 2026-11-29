@@ -88,6 +88,14 @@ void app_buddy_set_sleep(app_buddy_handle_t handle, bool asleep);
 /** Head tilt from any task, -100..100 per axis; idle eyes look downhill. */
 void app_buddy_set_tilt(app_buddy_handle_t handle, int x, int y);
 
+/** Where the camera sees someone, -100..100 per axis (x right, y down, as the
+ * viewer sees the screen); the eyes follow for hold_ms. Any task. */
+void app_buddy_set_gaze(app_buddy_handle_t handle, int x, int y, int hold_ms);
+
+/** Current face state and voice level (0..255) for readers on other tasks. */
+app_buddy_state_t app_buddy_live_state(app_buddy_handle_t handle);
+uint8_t app_buddy_live_level(app_buddy_handle_t handle);
+
 /** Long-press ("petting") callback on the render task; the face reacts itself. */
 void app_buddy_set_pet_handler(app_buddy_handle_t handle, app_buddy_tap_cb_t cb, void *ctx);
 

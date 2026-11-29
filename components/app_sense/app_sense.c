@@ -2,7 +2,8 @@
 /*
  * Interaction module sensors without the full driver: find the module's slot
  * once with the module manager (then stop it, as the camera probe does), and
- * read just the light sensor (ADC) and the PIR (GPIO) every 200 ms. The full
+ * read just the light sensor (ADC) and the PIR (GPIO) every 200 ms (the LEDs
+ * are app_glow's). The full
  * mosaico_module_interact driver keeps the manager's tasks and the touch-pad
  * state machine running, about 14 KB of internal RAM the display needs.
  */
@@ -35,6 +36,7 @@ static const char *TAG = "app_sense";
 
 static struct {
     bool present;
+    int slot;
     gpio_num_t pir, ldr;
     adc_oneshot_unit_handle_t adc;
     adc_channel_t ch;
@@ -157,6 +159,7 @@ esp_err_t app_sense_start(void)
     if (xTaskCreateWithCaps(sense_task, "sense", 3072, NULL, 3, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
+    s.slot = slot;
     s.present = true;
     ESP_LOGI(TAG, "interaction module (%s slot): light GPIO%d, motion GPIO%d", slot ? "right" : "left", s.ldr, s.pir);
     return ESP_OK;
@@ -176,4 +179,9 @@ int app_sense_light(void)
 int64_t app_sense_last_motion_us(void)
 {
     return atomic_load(&s.motion_us);
+}
+
+int app_sense_slot(void)
+{
+    return s.present ? s.slot : -1;
 }

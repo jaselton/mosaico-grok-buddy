@@ -241,6 +241,36 @@ bool app_alarm_get_watch(int *hour, int *minute, bool *on)
     return true;
 }
 
+int app_alarm_seconds_to_next(void)
+{
+    if (!app_alarm_time_valid() || !a.lock) {
+        return -1;
+    }
+    const time_t now = time(NULL);
+    int64_t best = -1;
+    xSemaphoreTake(a.lock, portMAX_DELAY);
+    for (int i = 0; i < APP_ALARM_MAX; ++i) {
+        const int64_t d = a.alarms[i].when - (int64_t)now;
+        if (a.alarms[i].when && d >= 0 && (best < 0 || d < best)) {
+            best = d;
+        }
+    }
+    if (a.watch.on && a.watch.hour >= 0) {
+        struct tm lt;
+        localtime_r(&now, &lt);
+        int64_t d = (int64_t)(a.watch.hour * 3600 + a.watch.minute * 60) -
+                    (int64_t)(lt.tm_hour * 3600 + lt.tm_min * 60 + lt.tm_sec);
+        if (d < 0) {
+            d += 24 * 3600;
+        }
+        if (best < 0 || d < best) {
+            best = d;
+        }
+    }
+    xSemaphoreGive(a.lock);
+    return best > 24 * 3600 ? 24 * 3600 : (int)best;
+}
+
 int app_alarm_cancel_all(void)
 {
     xSemaphoreTake(a.lock, portMAX_DELAY);

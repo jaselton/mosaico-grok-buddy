@@ -3,6 +3,8 @@
 
 #include <inttypes.h>
 #include <math.h>
+#include <stdatomic.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/ppa.h"
@@ -10,8 +12,11 @@
 #include "esp_heap_caps.h"
 #include "esp_jpeg_enc.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/idf_additions.h"
+#include "freertos/task.h"
 #include "linux/videodev2.h"
 #include "mosaico_module_camera.h"
 
@@ -30,6 +35,14 @@ static struct {
     SemaphoreHandle_t lock;
     ppa_client_handle_t ppa;
 } c;
+
+/* Watcher state (see the bottom of the file). */
+static struct {
+    atomic_bool want, pause;
+    TaskHandle_t task;
+    app_camera_watch_cb_t cb;
+    void *ctx;
+} wt;
 
 /* Look at the left slot once; the module manager (two tasks with internal-RAM
  * stacks and a 250 ms scan) runs only for this and during a capture. */
@@ -173,10 +186,15 @@ esp_err_t app_camera_capture_jpeg(uint8_t **jpeg, size_t *len)
     if (!c.ready) {
         return ESP_ERR_NOT_FOUND;
     }
+    atomic_store(&wt.pause, true);              /* the watcher hands over the camera */
+    if (wt.task) {
+        xTaskNotifyGive(wt.task);
+    }
     xSemaphoreTake(c.lock, portMAX_DELAY);
     const ppa_client_config_t pcfg = { .oper_type = PPA_OPERATION_SRM, .max_pending_trans_num = 1 };
     if (ppa_register_client(&pcfg, &c.ppa) != ESP_OK) {
         xSemaphoreGive(c.lock);
+        atomic_store(&wt.pause, false);
         return ESP_ERR_NO_MEM;
     }
     const size_t out_size = (TARGET_LONG_SIDE * TARGET_LONG_SIDE * 2 + BUF_ALIGN - 1) & ~(size_t)(BUF_ALIGN - 1);
@@ -243,10 +261,273 @@ esp_err_t app_camera_capture_jpeg(uint8_t **jpeg, size_t *len)
     }
     heap_caps_free(rgb);
     xSemaphoreGive(c.lock);
+    atomic_store(&wt.pause, false);
+    if (wt.task) {
+        xTaskNotifyGive(wt.task);
+    }
     if (err == ESP_OK) {
         ESP_LOGI(TAG, "photo %dx%d, %u bytes", w, h, (unsigned)*len);
     } else {
         ESP_LOGW(TAG, "capture failed: %s", esp_err_to_name(err));
     }
     return err;
+}
+
+/* ---- Watching: cheap motion tracking for the eyes --------------------------
+ *
+ * While someone may be around, stream the sensor and compare a coarse grid of
+ * luma samples between frames (a few thousand reads per frame, no copies). The
+ * changed cells give where movement is and how much; a quick left-right swing
+ * of a big moving area is a wave. Photos pause this and take the camera.
+ */
+#define GRID_W        48
+#define GRID_H        27
+#define DIFF_MIN      16       /* luma change that counts (4-sample average) */
+#define CELLS_MIN     8        /* fewer changed cells = noise */
+#define GLOBAL_PCT    45       /* more = exposure or a light switched, not a person */
+#define FRAME_GAP_MS  70       /* ~8 processed frames a second */
+#define WAVE_FRAMES   12       /* look-back for a wave (~1.5 s) */
+#define WAVE_PCT      5        /* a frame counts toward a wave above this */
+#define WAVE_SWING    30       /* centroid travel (of 200) between reversals */
+#define WAVE_COOL_US  (2500LL * 1000)
+#ifndef APP_CAMERA_GAZE_FLIP_X
+#define APP_CAMERA_GAZE_FLIP_X 0   /* set if the photos are mirror images */
+#endif
+
+static uint8_t luma_at(const uint8_t *px, uint32_t bpl, uint32_t x, uint32_t y)
+{
+    /* UYVY: U Y0 V Y1. Average a 2x2 block of Y samples two pixels apart. */
+    const uint8_t *r0 = px + y * bpl + (x & ~1U) * 2U;
+    const uint8_t *r1 = r0 + 2U * bpl;
+    return (uint8_t)((r0[1] + r0[3] + r1[1] + r1[3] + 2) >> 2);
+}
+
+typedef struct {
+    uint8_t prev[GRID_H][GRID_W];
+    uint8_t diff[GRID_H][GRID_W];
+    bool have_prev;
+    int8_t hist_x[WAVE_FRAMES];
+    uint8_t hist_pct[WAVE_FRAMES];
+    int hist_n;
+    int64_t last_wave_us;
+} watch_ctx_t;
+
+static void wave_check(watch_ctx_t *k, app_camera_motion_t *m)
+{
+    memmove(&k->hist_x[1], &k->hist_x[0], WAVE_FRAMES - 1);
+    memmove(&k->hist_pct[1], &k->hist_pct[0], WAVE_FRAMES - 1);
+    k->hist_x[0] = (int8_t)(m->moving ? m->x : 0);
+    k->hist_pct[0] = (uint8_t)(m->moving ? m->amount : 0);
+    if (k->hist_n < WAVE_FRAMES) {
+        k->hist_n++;
+    }
+    const int64_t now = esp_timer_get_time();
+    if (k->hist_n < WAVE_FRAMES || now - k->last_wave_us < WAVE_COOL_US) {
+        return;
+    }
+    /* Oldest to newest: count busy frames and direction reversals of the
+     * centroid that each travel at least WAVE_SWING. */
+    int busy = 0, reversals = 0, dir = 0, extreme = 0;
+    bool have = false;
+    for (int i = WAVE_FRAMES - 1; i >= 0; --i) {
+        if (k->hist_pct[i] < WAVE_PCT) {
+            continue;
+        }
+        busy++;
+        const int x = k->hist_x[i];
+        if (!have) {
+            extreme = x;
+            have = true;
+        } else if (dir == 0) {               /* first swing either way */
+            if (x - extreme >= WAVE_SWING || extreme - x >= WAVE_SWING) {
+                dir = x > extreme ? 1 : -1;
+                extreme = x;
+            }
+        } else if (dir > 0) {                /* moving right: follow, or turn */
+            if (x > extreme) {
+                extreme = x;
+            } else if (extreme - x >= WAVE_SWING) {
+                reversals++; dir = -1; extreme = x;
+            }
+        } else {
+            if (x < extreme) {
+                extreme = x;
+            } else if (x - extreme >= WAVE_SWING) {
+                reversals++; dir = 1; extreme = x;
+            }
+        }
+    }
+    if (busy >= 6 && reversals >= 2) {
+        m->wave = true;
+        k->last_wave_us = now;
+        memset(k->hist_pct, 0, sizeof(k->hist_pct));
+        ESP_LOGI(TAG, "wave (%d busy frames, %d reversals)", busy, reversals);
+    }
+}
+
+static void analyze(watch_ctx_t *k, const mosaico_camera_frame_t *fr, app_camera_motion_t *m)
+{
+    *m = (app_camera_motion_t){ 0 };
+    const uint32_t bpl = fr->bytes_per_line ? fr->bytes_per_line : fr->width * 2U;
+    const uint8_t *px = fr->data;
+    const uint32_t W = fr->width, H = fr->height;
+    esp_cache_msync((void *)fr->data, fr->size, ESP_CACHE_MSYNC_FLAG_DIR_M2C | ESP_CACHE_MSYNC_FLAG_INVALIDATE);
+    /* Pass 1: per-cell change. */
+    uint8_t *d8 = k->diff[0];
+    for (int gy = 0; gy < GRID_H; ++gy) {
+        const uint32_t y = (uint32_t)((gy * 2 + 1) * (int)(H - 4) / (GRID_H * 2));
+        for (int gx = 0; gx < GRID_W; ++gx) {
+            const uint32_t x = (uint32_t)((gx * 2 + 1) * (int)(W - 4) / (GRID_W * 2));
+            const uint8_t v = luma_at(px, bpl, x, y);
+            const int d = abs((int)v - (int)k->prev[gy][gx]);
+            k->prev[gy][gx] = v;
+            d8[gy * GRID_W + gx] = (uint8_t)(d >= DIFF_MIN ? (d > 255 ? 255 : d) : 0);
+        }
+    }
+    /* Pass 2: keep changes that come in blobs. Sensor grain (a dark room) flips
+     * scattered single cells; a moving person changes neighbouring ones. */
+    int cells = 0;
+    int64_t sx = 0, sy = 0, wsum = 0;
+    for (int gy = 0; gy < GRID_H && k->have_prev; ++gy) {
+        for (int gx = 0; gx < GRID_W; ++gx) {
+            const int d = d8[gy * GRID_W + gx];
+            if (!d) {
+                continue;
+            }
+            const int n = (gx > 0 && d8[gy * GRID_W + gx - 1]) + (gx < GRID_W - 1 && d8[gy * GRID_W + gx + 1]) +
+                          (gy > 0 && d8[(gy - 1) * GRID_W + gx]) + (gy < GRID_H - 1 && d8[(gy + 1) * GRID_W + gx]);
+            if (n < 2) {
+                continue;
+            }
+            cells++;
+            sx += (int64_t)((gx * 2 + 1) * (int)(W - 4) / (GRID_W * 2)) * d;
+            sy += (int64_t)((gy * 2 + 1) * (int)(H - 4) / (GRID_H * 2)) * d;
+            wsum += d;
+        }
+    }
+    if (!k->have_prev) {
+        k->have_prev = true;
+        return;
+    }
+    const int pct = cells * 100 / (GRID_W * GRID_H);
+    if (cells >= CELLS_MIN && pct <= GLOBAL_PCT && wsum > 0) {
+        /* Sensor (sx, sy) -> the upright photo: rotated a quarter turn clockwise,
+         * then flipped top to bottom (see convert()), so photo u = H-1-sy and
+         * v = W-1-sx. The photo is what's in front of the board; the viewer's
+         * left is the photo's right, so screen x = -(u centred). */
+        const float cx = (float)sx / (float)wsum / (float)W;   /* 0..1 */
+        const float cy = (float)sy / (float)wsum / (float)H;
+        int gx = (int)((2.0f * cy - 1.0f) * 100.0f);
+        const int gy = (int)((1.0f - 2.0f * cx) * 100.0f);
+        if (APP_CAMERA_GAZE_FLIP_X) {
+            gx = -gx;
+        }
+        m->moving = true;
+        m->x = gx < -100 ? -100 : gx > 100 ? 100 : gx;
+        m->y = gy < -100 ? -100 : gy > 100 ? 100 : gy;
+        m->amount = pct;
+    }
+    wave_check(k, m);
+}
+
+static void watch_task(void *arg)
+{
+    (void)arg;
+    watch_ctx_t *k = heap_caps_calloc(1, sizeof(*k), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    int failures = 0;
+    for (;;) {
+        if (!k || !atomic_load(&wt.want) || atomic_load(&wt.pause) || !c.present) {
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000));
+            continue;
+        }
+        if (xSemaphoreTake(c.lock, pdMS_TO_TICKS(500)) != pdTRUE) {
+            continue;
+        }
+        mosaico_camera_handle_t cam = NULL;
+        mosaico_camera_config_t cfg = MOSAICO_CAMERA_DEFAULT_CONFIG();
+        cfg.slot = MOSAICO_MODULE_MGR_SLOT_LEFT;
+        cfg.frame_timeout_ms = FRAME_TIMEOUT_MS;
+        esp_err_t err = mosaico_camera_new(&cfg, &cam);
+        if (err == ESP_OK) {
+            err = mosaico_camera_open(cam);
+        }
+        if (err == ESP_OK) {
+            err = mosaico_camera_start_stream(cam);
+        }
+        if (err == ESP_OK) {
+            err = mosaico_camera_discard_frames(cam, SETTLE_FRAMES);
+        }
+        if (err == ESP_OK) {
+            ESP_LOGI(TAG, "watching");
+            failures = 0;
+        }
+        k->have_prev = false;
+        k->hist_n = 0;
+        int timeouts = 0;
+        while (err == ESP_OK && atomic_load(&wt.want) && !atomic_load(&wt.pause)) {
+            mosaico_camera_frame_t fr = { 0 };
+            err = mosaico_camera_get_frame(cam, &fr);
+            if (err == ESP_ERR_TIMEOUT && ++timeouts <= 1) {
+                err = mosaico_camera_restart(cam);
+                k->have_prev = false;
+                continue;
+            }
+            if (err != ESP_OK) {
+                break;
+            }
+            timeouts = 0;
+            app_camera_motion_t m;
+            if (fr.pixel_format == V4L2_PIX_FMT_UYVY) {
+                analyze(k, &fr, &m);
+            } else {
+                m = (app_camera_motion_t){ 0 };
+            }
+            err = mosaico_camera_return_frame(cam, &fr);
+            if (wt.cb) {
+                wt.cb(&m, wt.ctx);
+            }
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(FRAME_GAP_MS));
+        }
+        if (cam) {
+            mosaico_camera_stop_stream(cam);
+            mosaico_camera_close(cam);
+            mosaico_camera_del(cam);
+        }
+        mosaico_module_mgr_deinit();
+        xSemaphoreGive(c.lock);
+        if (err != ESP_OK) {
+            /* Unplugged or wedged: back off (longer each time) and retry. */
+            ESP_LOGW(TAG, "watching stopped: %s", esp_err_to_name(err));
+            failures = failures < 6 ? failures + 1 : 6;
+            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000 * failures));
+        } else {
+            ESP_LOGI(TAG, "watching paused");
+        }
+    }
+}
+
+esp_err_t app_camera_watch_start(app_camera_watch_cb_t cb, void *ctx)
+{
+    if (!c.ready || wt.task) {
+        return c.ready ? ESP_OK : ESP_ERR_INVALID_STATE;
+    }
+    wt.cb = cb;
+    wt.ctx = ctx;
+    if (xTaskCreateWithCaps(watch_task, "cam_watch", 4096, NULL, 2, &wt.task, MALLOC_CAP_SPIRAM) != pdPASS) {
+        wt.task = NULL;
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+void app_camera_watch(bool on)
+{
+    if (atomic_exchange(&wt.want, on) != on && wt.task) {
+        xTaskNotifyGive(wt.task);
+    }
+}
+
+bool app_camera_watching(void)
+{
+    return atomic_load(&wt.want) && !atomic_load(&wt.pause) && c.present;
 }

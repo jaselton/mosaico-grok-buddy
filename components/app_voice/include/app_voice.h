@@ -26,6 +26,11 @@ esp_err_t app_voice_start(const app_voice_config_t *config);
  * taps and holds Grok Bot announcements until awake. */
 void app_voice_set_asleep(bool asleep);
 
+/** Someone just arrived after being away: Grok says hello (and, on the first
+ * visit of the day or after 3 h, the weather and next event). Dropped if Grok
+ * is busy, asleep, at night or ringing. Any task. */
+void app_voice_welcome(int away_min, bool first_today);
+
 /** Alarm ringing (repeating chime, conversation stopped) or stopped (Grok greets). */
 void app_voice_set_alarm(bool ringing, const char *label);
 

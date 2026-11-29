@@ -131,6 +131,14 @@ static const char *TAG = "app_voice";
     "three short spoken sentences: their first meetings or commitments today and "    \
     "anything urgent waiting on them. No lists, no URLs."
 
+#define WELCOME_PREFIX                                                              \
+    "[" OWNER " just walked up to the desk (the camera and motion sensor saw them "  \
+    "arrive). Say hello in one short, natural sentence suited to the time of day; " \
+    "no questions and no offers of help. Only if the note below says it is their "  \
+    "first visit today or they were away three hours or more, add today's weather " \
+    "in one sentence (call get_weather) and the next thing on their calendar if "   \
+    "get_calendar is available.]\n\n"
+
 #define ANNOUNCE_PREFIX                                                             \
     "[Message from " BOT_NAME ", " OWNER "'s Grok Bot. Read it to " OWNER " now in " \
     "your own voice, briefly and naturally, starting with something like '"         \
@@ -165,6 +173,7 @@ typedef enum {
     EV_NIGHT,           /* call_id[0] = '1' night, '0' day */
     EV_LOOK,            /* text = question, call_id set */
     EV_LOOK_DONE,       /* text = tool output JSON, call_id set */
+    EV_WELCOME,         /* text = arrival note */
 } event_t;
 
 /* Queue item; text (if any) is heap-owned by the receiver. */
@@ -226,6 +235,7 @@ static struct {
 
 #define ATTN_MARK '\x01'
 #define GREET_MARK '\x02'
+#define WELCOME_MARK '\x03'
 #define PENDING_MAX_MS (20 * 60 * 1000)
 
 static char *dup_psram(const char *src)
@@ -942,8 +952,10 @@ static void send_tool_output(const char *call_id, const char *output)
 static void speak_announcement(const char *text)
 {
     const bool attention = text[0] == ATTN_MARK;
-    const bool greeting = text[0] == GREET_MARK;
-    const char *prefix = attention ? ATTENTION_PREFIX : greeting ? GREETING_PREFIX : ANNOUNCE_PREFIX;
+    const bool welcome = text[0] == WELCOME_MARK;
+    const bool greeting = text[0] == GREET_MARK || welcome;
+    const char *prefix = attention ? ATTENTION_PREFIX : welcome ? WELCOME_PREFIX
+                       : greeting ? GREETING_PREFIX : ANNOUNCE_PREFIX;
     if (attention || greeting) {
         ++text;
     }
@@ -996,7 +1008,8 @@ static void announce_next_if_ready(void)
     memmove(&s.announce[0], &s.announce[1], sizeof(s.announce[0]) * (MAX_ANNOUNCE - 1));
     s.announce[--s.announce_count] = NULL;
     ESP_LOGI(TAG, "announcing %s", text[0] == ATTN_MARK ? "bot attention notice"
-                                 : text[0] == GREET_MARK ? "alarm greeting" : "bot answer");
+                                 : text[0] == GREET_MARK ? "alarm greeting"
+                                 : text[0] == WELCOME_MARK ? "welcome" : "bot answer");
     speak_announcement(text);
     heap_caps_free(text);
 }
@@ -1466,6 +1479,18 @@ static void on_event(const msg_t *m)
         app_buddy_express(s.buddy, APP_BUDDY_EXPR_CURIOUS);
         app_buddy_set_status(s.buddy, "looking...");
         break;
+    case EV_WELCOME:
+        /* Only when nothing else is waiting or going on: a greeting is never urgent. */
+        if (s.announce_count == 0 && m->text && s.state == V_IDLE && !s.alarm_ringing && !s.asleep) {
+            const size_t n = strlen(m->text) + 2;
+            char *t = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (t) {
+                snprintf(t, n, "%c%s", WELCOME_MARK, m->text);
+                s.announce[s.announce_count++] = t;
+            }
+            announce_next_if_ready();
+        }
+        break;
     case EV_LOOK_DONE:
         app_buddy_set_status(s.buddy, "");
         if (m->call_id[0]) {
@@ -1599,6 +1624,14 @@ static bool load_embedded(const char *start, const char *end, char *out, size_t 
     memcpy(out, p, n);
     out[n] = '\0';
     return true;
+}
+
+void app_voice_welcome(int away_min, bool first_today)
+{
+    char note[96];
+    snprintf(note, sizeof(note), "Away about %d minutes. First visit today: %s.", away_min,
+             first_today ? "yes" : "no");
+    post_msg(EV_WELCOME, note, NULL);
 }
 
 void app_voice_set_asleep(bool asleep)

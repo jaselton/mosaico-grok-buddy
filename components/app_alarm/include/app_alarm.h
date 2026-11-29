@@ -68,6 +68,10 @@ bool app_alarm_timer_get(app_alarm_timer_t *out);
 /** True if the current/last ring came from the countdown timer. */
 bool app_alarm_ring_is_timer(void);
 
+/** Seconds until the next alarm (daily or one-off), capped at a day; -1 if none
+ * or the clock isn't set. */
+int app_alarm_seconds_to_next(void);
+
 /** True while an alarm is ringing. */
 bool app_alarm_ringing(void);
 

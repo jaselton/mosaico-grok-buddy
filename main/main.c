@@ -9,6 +9,7 @@
 #include "app_workout.h"
 #include "app_camera.h"
 #include "app_sense.h"
+#include "app_glow.h"
 #include "bsp/display.h"
 #include <stdio.h>
 #include <string.h>
@@ -45,9 +46,13 @@ static struct {
 } application;
 
 /* Face-down puts the voice to sleep too (mic off); picking it up stops an alarm. */
+static atomic_bool s_face_down;
+
 static void on_sleep(bool asleep, void *ctx)
 {
     (void)ctx;
+    atomic_store(&s_face_down, asleep);
+    app_glow_set_off(asleep);
     if (!asleep) {
         app_alarm_dismiss();
     }
@@ -205,10 +210,17 @@ static void on_usage_note(const char *note)
 #define NIGHT_END_H   6
 #define NIGHT_BRIGHTNESS 12
 
+static atomic_llong s_cam_seen_us;         /* last camera movement */
+static struct {
+    atomic_int x, y, amount;
+    atomic_int waves;
+} s_cam;
+
 /* Developer RPC (service 'GS'), for screenshots without touching the board:
  *   method 1, payload "N": show scene N (settings pages included)
  *   method 2, payload "N": eyes state N (0 idle, 1 listening, 2 thinking, 3 speaking)
  *   method 3: camera self-test (one JPEG capture; reports error, size, time)
+ *   method 4: presence status (camera watcher, PIR, light)
  *   e.g. mosaico.py iris rpc 18259 1 --payload 2 */
 static esp_err_t dev_rpc(const esp_iris_rpc_request_t *req, uint8_t *resp, size_t cap, size_t *out, void *ctx)
 {
@@ -235,6 +247,17 @@ static esp_err_t dev_rpc(const esp_iris_rpc_request_t *req, uint8_t *resp, size_
                                 jpg && len > 1 ? jpg[0] : 0, jpg && len > 1 ? jpg[1] : 0);
         heap_caps_free(jpg);
         return ESP_OK;
+    } else if (req->method_id == 4) {
+        /* Watcher status, for tuning. */
+        const int64_t now = esp_timer_get_time();
+        const int64_t cam = atomic_load(&s_cam_seen_us), pir = app_sense_last_motion_us();
+        *out = (size_t)snprintf((char *)resp, cap,
+                                "watching=%d cam_ago=%lld pir_ago=%lld x=%d y=%d amount=%d waves=%d light=%d",
+                                app_camera_watching(), cam ? (long long)((now - cam) / 1000) : -1LL,
+                                pir ? (long long)((now - pir) / 1000) : -1LL, atomic_load(&s_cam.x),
+                                atomic_load(&s_cam.y), atomic_load(&s_cam.amount), atomic_load(&s_cam.waves),
+                                app_sense_light());
+        return ESP_OK;
     } else {
         return ESP_ERR_INVALID_ARG;
     }
@@ -258,6 +281,108 @@ static void ui_watchdog(void *arg)
         abort();
     }
 }
+
+/* ---- Presence: the camera watches while the PIR says someone may be near ---- */
+#define WATCH_AFTER_PIR_US    (90LL * 1000 * 1000)
+#define WATCH_AFTER_CAM_US    (30LL * 1000 * 1000)
+#define PRESENT_US            (5LL * 1000 * 1000)     /* "here now" window */
+#define WELCOME_AWAY_US       (45LL * 60 * 1000 * 1000)
+#define WELCOME_GAP_US        (60LL * 60 * 1000 * 1000)
+#define CONFIRM_US            (12LL * 1000 * 1000)    /* camera must see the arrival */
+#define GAZE_HOLD_MS          1500
+
+
+static void on_camera(const app_camera_motion_t *m, void *ctx)
+{
+    (void)ctx;
+    if (m->moving) {
+        atomic_store(&s_cam_seen_us, esp_timer_get_time());
+        atomic_store(&s_cam.x, m->x);
+        atomic_store(&s_cam.y, m->y);
+        atomic_store(&s_cam.amount, m->amount);
+        app_buddy_set_gaze(application.controller, m->x, m->y, GAZE_HOLD_MS);
+    }
+    if (m->wave) {
+        atomic_fetch_add(&s_cam.waves, 1);
+        const app_buddy_state_t st = app_buddy_live_state(application.controller);
+        if (app_alarm_ringing()) {
+            ESP_LOGI(TAG, "wave: alarm off");
+            app_alarm_dismiss();
+            app_glow_flash(0, 255, 90, 700);
+        } else if (st == APP_BUDDY_SPEAKING || st == APP_BUDDY_THINKING) {
+            ESP_LOGI(TAG, "wave: stop Grok");
+            app_voice_stop();
+            app_glow_flash(255, 255, 255, 500);
+        } else {
+            app_buddy_react(application.controller, APP_BUDDY_REACT_HAPPY);   /* waved hello */
+        }
+    }
+}
+
+static int64_t local_day(int64_t epoch)
+{
+    const time_t t = (time_t)epoch;
+    struct tm lt;
+    localtime_r(&t, &lt);
+    return (int64_t)lt.tm_year * 400 + lt.tm_yday;
+}
+
+/* Every 2 s on the UI task. dim = night dimming is on. */
+static void presence_tick(bool dim, bool voice_ok)
+{
+    const int64_t now = esp_timer_get_time();
+    const int64_t pir = app_sense_last_motion_us();
+    const int64_t cam = atomic_load(&s_cam_seen_us);
+    const bool face_down = atomic_load(&s_face_down);
+    app_glow_set_ambient(app_sense_light(), dim);
+
+    if (app_camera_present()) {
+        const app_buddy_state_t st = app_buddy_live_state(application.controller);
+        /* No PIR: watch whenever awake. With one: only while someone may be near. */
+        const bool near = !app_sense_present() || (pir && now - pir < WATCH_AFTER_PIR_US) ||
+                          (cam && now - cam < WATCH_AFTER_CAM_US);
+        const bool want = !face_down && (app_alarm_ringing() || (!dim && (near || st != APP_BUDDY_IDLE)));
+        app_camera_watch(want);
+    }
+
+    /* Arrival: present now after a long absence, confirmed by the camera when
+     * there is one (a pet or a draught under the PIR doesn't count). */
+    static int64_t last_seen_us, arrival_us, last_welcome_us;
+    static int away_min;
+    const bool here = (pir && now - pir < PRESENT_US) || (cam && now - cam < PRESENT_US);
+    if (!here) {
+        if (arrival_us && now - arrival_us > CONFIRM_US) {
+            arrival_us = 0;   /* never confirmed */
+        }
+        return;
+    }
+    if (last_seen_us && now - last_seen_us >= WELCOME_AWAY_US && !arrival_us) {
+        arrival_us = now;
+        away_min = (int)((now - last_seen_us) / (60LL * 1000 * 1000));
+    }
+    last_seen_us = now;
+    if (!arrival_us) {
+        return;
+    }
+    const bool confirmed = !app_camera_present() || (cam && cam >= arrival_us - PRESENT_US);
+    if (!confirmed) {
+        return;
+    }
+    arrival_us = 0;
+    if (dim || face_down || !voice_ok || !app_alarm_time_valid() ||
+            (last_welcome_us && now - last_welcome_us < WELCOME_GAP_US)) {
+        return;
+    }
+    last_welcome_us = now;
+    const int64_t epoch = (int64_t)time(NULL);
+    const bool first_today = local_day(epoch - (int64_t)away_min * 60) != local_day(epoch);
+    ESP_LOGI(TAG, "welcome back after %d min%s", away_min, first_today ? " (first visit today)" : "");
+    app_glow_flash(40, 255, 120, 1200);
+    app_buddy_react(application.controller, APP_BUDDY_REACT_HAPPY);
+    app_voice_welcome(away_min, first_today);
+}
+
+static bool s_voice_ok;
 
 static void night_tick(esp_gsp_handle_t ui, void *ctx)
 {
@@ -285,6 +410,7 @@ static void night_tick(esp_gsp_handle_t ui, void *ctx)
         app_buddy_set_sleep(application.controller, dim);
         ESP_LOGI(TAG, "night %s", dim ? "dim" : "bright");
     }
+    presence_tick(dim, s_voice_ok);
 }
 
 static void on_pet(void *ctx)
@@ -384,7 +510,7 @@ void app_main(void)
         start_ai_button();
         settings_start(application.ui, &s_ids);
         esp_gsp_timer_create(application.ui, 2000, night_tick, NULL);
-        for (uint16_t m = 1; m <= 3; m++) {
+        for (uint16_t m = 1; m <= 4; m++) {
             const esp_err_t re = esp_iris_rpc_register(0x4753, m, dev_rpc, NULL);
             if (re != ESP_OK) ESP_LOGW(TAG, "dev rpc %u: %s", m, esp_err_to_name(re));
         }
@@ -398,12 +524,18 @@ void app_main(void)
     /* Last, so the camera probe's short-lived tasks don't split the DMA heap. */
     if (app_camera_init() != ESP_OK) {
         ESP_LOGW(TAG, "camera support unavailable");
+    } else if (app_camera_present() && app_camera_watch_start(on_camera, NULL) != ESP_OK) {
+        ESP_LOGW(TAG, "camera watcher unavailable");
     }
     heap_mark("after camera probe");
     /* Interaction module (either slot): room light for Auto brightness, PIR for Motion Wake. */
     if (app_sense_start() == ESP_OK) {
+        if (app_glow_start(app_sense_slot(), application.controller) != ESP_OK) {
+            ESP_LOGW(TAG, "mood light unavailable");
+        }
         heap_mark("after interaction module");
     }
+    s_voice_ok = voice_err == ESP_OK;
     if (voice_err == ESP_OK) {
         ESP_LOGI(TAG, "Grok desk buddy ready (tap to talk)");
     } else {

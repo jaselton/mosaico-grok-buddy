@@ -1,6 +1,6 @@
 idf_component_register(SRCS "app_buddy.c"
     INCLUDE_DIRS "include"
     REQUIRES esp-gsp
-    PRIV_REQUIRES log)
+    PRIV_REQUIRES log esp_timer)
 include("${MOSAICO_UTILS_ROOT}/mosaico-tools/cmake/gsp_bundle.cmake")
 mosaico_gsp_add_ui_bundle(${COMPONENT_LIB} "ui/main.json;ui/clock.json;ui/calendar.json;ui/weather.json;ui/forecast.json;ui/radar.json;ui/timer.json;ui/workout.json;ui/usage.json;ui/settings.json;ui/sdisplay.json;ui/ssound.json;ui/sabout.json;ui/wifi.json;ui/wifipass.json;ui/sble.json")

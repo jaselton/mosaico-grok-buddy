@@ -34,6 +34,7 @@
 #define LINE_LOCK(h) taskENTER_CRITICAL(&(h)->line_lock)
 #define LINE_UNLOCK(h) taskEXIT_CRITICAL(&(h)->line_lock)
 #include "esp_log.h"
+#include "esp_timer.h"
 static const char *TAG = "app_buddy";
 #define BUDDY_LOG(...) ESP_LOGI(TAG, __VA_ARGS__)
 #else
@@ -171,6 +172,9 @@ struct app_buddy {
     atomic_bool asleep;
     atomic_bool alarm;
     atomic_int tilt_x, tilt_y;       /* -100..100 */
+    atomic_int gaze_x, gaze_y;       /* where the camera sees someone, -100..100 */
+    atomic_llong gaze_until_us;      /* gaze is live until then */
+    atomic_int live_state;           /* state, for readers on other tasks */
     int react;                       /* active reaction or -1 */
     uint32_t react_start_ms, react_until_ms;
     float react_phase;               /* woozy spin angle, radians */
@@ -178,6 +182,11 @@ struct app_buddy {
 };
 
 static void show_line(app_buddy_handle_t h);
+
+static bool gaze_live(struct app_buddy *s)
+{
+    return esp_timer_get_time() < atomic_load(&s->gaze_until_us);
+}
 
 
 static void note(struct app_buddy *s, esp_gsp_err_t err)
@@ -280,6 +289,7 @@ static void set_dot(struct app_buddy *s, int i, int alpha)
 static void enter_state(struct app_buddy *s, app_buddy_state_t st)
 {
     s->state = st;
+    atomic_store(&s->live_state, (int)st);
     s->eye_l_dy = s->eye_r_dy = 0;   /* expressions only live in SPEAKING */
     s->expr = APP_BUDDY_EXPR_NONE;
     note(s, gsp_buddy_wave_set_visible(s->ui, st == APP_BUDDY_SPEAKING || st == APP_BUDDY_LISTENING));
@@ -564,6 +574,12 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
             pick_glance(s);
             schedule_glance(s);
         }
+        if (gaze_live(s)) {
+            /* Someone in view: watch them (overrides idle glances). */
+            s->tx = (float)atomic_load(&s->gaze_x) * 0.40f;
+            s->ty = (float)atomic_load(&s->gaze_y) * 0.30f;
+            s->next_glance_ms = s->t_ms + 2500;
+        }
         {
             /* A tilted head pulls the gaze downhill, overriding idle glances. */
             const int tx = atomic_load(&s->tilt_x);
@@ -583,8 +599,13 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
     }
     case APP_BUDDY_LISTENING:
         /* Look straight at the user, slightly raised, with a tiny attentive drift. */
-        s->gx += (0.0f - s->gx) * 0.25f;
-        s->gy += (-6.0f - s->gy) * 0.25f;
+        {
+            const bool g = gaze_live(s);
+            const float gx = g ? (float)atomic_load(&s->gaze_x) * 0.30f : 0.0f;
+            const float gy = g ? (float)atomic_load(&s->gaze_y) * 0.20f - 6.0f : -6.0f;
+            s->gx += (gx - s->gx) * 0.25f;
+            s->gy += (gy - s->gy) * 0.25f;
+        }
         dx = s->gx + 2.0f * sinf(t / 900.0f);
         dy = s->gy;
         tick_bars_level(s);
@@ -600,8 +621,11 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
         break;
     case APP_BUDDY_SPEAKING:
     default:
-        s->gx += (0.0f - s->gx) * 0.2f;
-        s->gy += (-10.0f - s->gy) * 0.2f;
+        {
+            const bool g = gaze_live(s);
+            s->gx += ((g ? (float)atomic_load(&s->gaze_x) * 0.25f : 0.0f) - s->gx) * 0.2f;
+            s->gy += ((g ? (float)atomic_load(&s->gaze_y) * 0.15f : 0.0f) - 10.0f - s->gy) * 0.2f;
+        }
         dx = s->gx;
         dy = s->gy + 4.0f * sinf(t / 170.0f);
         {
@@ -758,6 +782,25 @@ void app_buddy_set_sleep(app_buddy_handle_t handle, bool asleep)
 static int clamp100(int v)
 {
     return v < -100 ? -100 : (v > 100 ? 100 : v);
+}
+
+void app_buddy_set_gaze(app_buddy_handle_t handle, int x, int y, int hold_ms)
+{
+    if (handle) {
+        atomic_store(&handle->gaze_x, clamp100(x));
+        atomic_store(&handle->gaze_y, clamp100(y));
+        atomic_store(&handle->gaze_until_us, esp_timer_get_time() + (int64_t)hold_ms * 1000);
+    }
+}
+
+app_buddy_state_t app_buddy_live_state(app_buddy_handle_t handle)
+{
+    return handle ? (app_buddy_state_t)atomic_load(&handle->live_state) : APP_BUDDY_IDLE;
+}
+
+uint8_t app_buddy_live_level(app_buddy_handle_t handle)
+{
+    return handle ? (uint8_t)atomic_load(&handle->level) : 0;
 }
 
 void app_buddy_set_tilt(app_buddy_handle_t handle, int x, int y)
@@ -1021,6 +1064,10 @@ esp_gsp_err_t app_buddy_create(esp_gsp_handle_t ui, app_buddy_handle_t *out_hand
     atomic_init(&s->alarm, false);
     atomic_init(&s->tilt_x, 0);
     atomic_init(&s->tilt_y, 0);
+    atomic_init(&s->gaze_x, 0);
+    atomic_init(&s->gaze_y, 0);
+    atomic_init(&s->gaze_until_us, 0);
+    atomic_init(&s->live_state, 0);
     s->react = -1;
     s->last_dx = 0;
     s->last_dy = 0;
