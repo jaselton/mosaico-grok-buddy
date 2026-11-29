@@ -32,7 +32,7 @@ static const char *TAG = "voice_audio";
 #define UP_SAMPLES      (VOICE_UPLINK_RATE * FRAME_MS / 1000)       /* 320 */
 #define DOWN_SAMPLES    (VOICE_DOWNLINK_RATE * FRAME_MS / 1000)     /* 480 */
 #define CAPTURE_SECONDS 6
-#define PLAYBACK_SECONDS 40
+#define PLAYBACK_SECONDS 150   /* long stories: Grok sends faster than real time */
 #define MIC_GAIN_DB     30.0f
 #define SPEAKER_VOLUME  82
 
@@ -381,8 +381,16 @@ size_t voice_audio_capture_read(uint8_t *out, size_t max_bytes, uint32_t wait_ms
 
 void voice_audio_play(const uint8_t *pcm, size_t bytes)
 {
-    const size_t sent = xStreamBufferSend(s_playback, pcm, bytes & ~(size_t)1, pdMS_TO_TICKS(50));
-    if (sent < bytes) {
+    /* When the buffer is full, wait for playback to make room (holding up the
+     * socket, so TCP slows the sender) rather than dropping speech, which
+     * garbled the end of long replies. Give up only on a flush (an interrupt)
+     * or if playback has stalled for seconds. */
+    bytes &= ~(size_t)1;
+    size_t sent = 0;
+    for (int waited_ms = 0; sent < bytes && waited_ms < 8000 && !atomic_load(&s_flush); waited_ms += 50) {
+        sent += xStreamBufferSend(s_playback, pcm + sent, bytes - sent, pdMS_TO_TICKS(50));
+    }
+    if (sent < bytes && !atomic_load(&s_flush)) {
         ESP_LOGW(TAG, "playback buffer full; dropped %u bytes", (unsigned)(bytes - sent));
     }
     if (sent) {
