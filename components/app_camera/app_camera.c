@@ -291,7 +291,7 @@ esp_err_t app_camera_capture_jpeg(uint8_t **jpeg, size_t *len)
 #define WAVE_SWING    30       /* centroid travel (of 200) between reversals */
 #define WAVE_COOL_US  (2500LL * 1000)
 #ifndef APP_CAMERA_GAZE_FLIP_X
-#define APP_CAMERA_GAZE_FLIP_X 0   /* set if the photos are mirror images */
+#define APP_CAMERA_GAZE_FLIP_X 1   /* verified on the board: unflipped, the eyes looked away */
 #endif
 
 static uint8_t luma_at(const uint8_t *px, uint32_t bpl, uint32_t x, uint32_t y)
