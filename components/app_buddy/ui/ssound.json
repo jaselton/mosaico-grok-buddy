@@ -1,0 +1,368 @@
+{
+ "screen": "ssound",
+ "w": 480,
+ "h": 480,
+ "screen_bg": "#080808",
+ "font": "fonts/Inter-Regular.ttf",
+ "default_font_size": 16,
+ "swipe": false,
+ "objects": [
+  {
+   "type": "button",
+   "parent": -1,
+   "x": 16,
+   "y": 24,
+   "w": 48,
+   "h": 48,
+   "text": "",
+   "radius": 24,
+   "bg_color": "#212829",
+   "fg_color": "#F7F7F7",
+   "callback": "vback",
+   "events": [
+    {
+     "event": "click",
+     "action": "call",
+     "arg": 0
+    }
+   ]
+  },
+  {
+   "type": "image",
+   "parent": 0,
+   "x": 12,
+   "y": 12,
+   "w": 24,
+   "h": 24,
+   "image": "assets/icons/chevron-left-w.svg"
+  },
+  {
+   "type": "label",
+   "parent": -1,
+   "x": 80,
+   "y": 30,
+   "w": 380,
+   "h": 36,
+   "text": "Sound & Voice",
+   "font": "fonts/Archivo-ExpandedSemiBold.ttf",
+   "font_size": 27,
+   "fg_color": "#F7F7F7",
+   "text_align": "left",
+   "overflow": "ellipsis"
+  },
+  {
+   "type": "label",
+   "parent": -1,
+   "x": 20,
+   "y": 96,
+   "w": 440,
+   "h": 22,
+   "text": "VOLUME",
+   "font": "fonts/Archivo-ExpandedSemiBold.ttf",
+   "font_size": 15,
+   "fg_color": "#B5B6BD",
+   "text_align": "left",
+   "overflow": "ellipsis"
+  },
+  {
+   "type": "button",
+   "parent": -1,
+   "x": 16,
+   "y": 126,
+   "w": 83,
+   "h": 52,
+   "text": "",
+   "radius": 14,
+   "bg_color": "#212829",
+   "fg_color": "#F7F7F7",
+   "name": "svb0",
+   "bind": "svc0",
+   "bind_target": "color",
+   "font_charset": "0",
+   "callback": "svol",
+   "events": [
+    {
+     "event": "click",
+     "action": "call",
+     "arg": 20
+    }
+   ]
+  },
+  {
+   "type": "label",
+   "parent": 4,
+   "x": 0,
+   "y": 13,
+   "w": 83,
+   "h": 26,
+   "text": "20%",
+   "font": "fonts/Inter-SemiBold.ttf",
+   "font_size": 19,
+   "fg_color": "#F7F7F7",
+   "text_align": "center",
+   "overflow": "ellipsis",
+   "name": "svt0",
+   "bind_target": "color",
+   "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·•–",
+   "bind": "svt0"
+  },
+  {
+   "type": "button",
+   "parent": -1,
+   "x": 107,
+   "y": 126,
+   "w": 83,
+   "h": 52,
+   "text": "",
+   "radius": 14,
+   "bg_color": "#212829",
+   "fg_color": "#F7F7F7",
+   "name": "svb1",
+   "bind": "svc1",
+   "bind_target": "color",
+   "font_charset": "0",
+   "callback": "svol",
+   "events": [
+    {
+     "event": "click",
+     "action": "call",
+     "arg": 40
+    }
+   ]
+  },
+  {
+   "type": "label",
+   "parent": 6,
+   "x": 0,
+   "y": 13,
+   "w": 83,
+   "h": 26,
+   "text": "40%",
+   "font": "fonts/Inter-SemiBold.ttf",
+   "font_size": 19,
+   "fg_color": "#F7F7F7",
+   "text_align": "center",
+   "overflow": "ellipsis",
+   "name": "svt1",
+   "bind_target": "color",
+   "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·•–",
+   "bind": "svt1"
+  },
+  {
+   "type": "button",
+   "parent": -1,
+   "x": 198,
+   "y": 126,
+   "w": 83,
+   "h": 52,
+   "text": "",
+   "radius": 14,
+   "bg_color": "#212829",
+   "fg_color": "#F7F7F7",
+   "name": "svb2",
+   "bind": "svc2",
+   "bind_target": "color",
+   "font_charset": "0",
+   "callback": "svol",
+   "events": [
+    {
+     "event": "click",
+     "action": "call",
+     "arg": 60
+    }
+   ]
+  },
+  {
+   "type": "label",
+   "parent": 8,
+   "x": 0,
+   "y": 13,
+   "w": 83,
+   "h": 26,
+   "text": "60%",
+   "font": "fonts/Inter-SemiBold.ttf",
+   "font_size": 19,
+   "fg_color": "#F7F7F7",
+   "text_align": "center",
+   "overflow": "ellipsis",
+   "name": "svt2",
+   "bind_target": "color",
+   "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·•–",
+   "bind": "svt2"
+  },
+  {
+   "type": "button",
+   "parent": -1,
+   "x": 289,
+   "y": 126,
+   "w": 83,
+   "h": 52,
+   "text": "",
+   "radius": 14,
+   "bg_color": "#212829",
+   "fg_color": "#F7F7F7",
+   "name": "svb3",
+   "bind": "svc3",
+   "bind_target": "color",
+   "font_charset": "0",
+   "callback": "svol",
+   "events": [
+    {
+     "event": "click",
+     "action": "call",
+     "arg": 80
+    }
+   ]
+  },
+  {
+   "type": "label",
+   "parent": 10,
+   "x": 0,
+   "y": 13,
+   "w": 83,
+   "h": 26,
+   "text": "80%",
+   "font": "fonts/Inter-SemiBold.ttf",
+   "font_size": 19,
+   "fg_color": "#F7F7F7",
+   "text_align": "center",
+   "overflow": "ellipsis",
+   "name": "svt3",
+   "bind_target": "color",
+   "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·•–",
+   "bind": "svt3"
+  },
+  {
+   "type": "button",
+   "parent": -1,
+   "x": 380,
+   "y": 126,
+   "w": 83,
+   "h": 52,
+   "text": "",
+   "radius": 14,
+   "bg_color": "#212829",
+   "fg_color": "#F7F7F7",
+   "name": "svb4",
+   "bind": "svc4",
+   "bind_target": "color",
+   "font_charset": "0",
+   "callback": "svol",
+   "events": [
+    {
+     "event": "click",
+     "action": "call",
+     "arg": 100
+    }
+   ]
+  },
+  {
+   "type": "label",
+   "parent": 12,
+   "x": 0,
+   "y": 13,
+   "w": 83,
+   "h": 26,
+   "text": "100%",
+   "font": "fonts/Inter-SemiBold.ttf",
+   "font_size": 19,
+   "fg_color": "#F7F7F7",
+   "text_align": "center",
+   "overflow": "ellipsis",
+   "name": "svt4",
+   "bind_target": "color",
+   "font_charset": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~·•–",
+   "bind": "svt4"
+  },
+  {
+   "type": "label",
+   "parent": -1,
+   "x": 20,
+   "y": 196,
+   "w": 440,
+   "h": 22,
+   "text": "VOICE",
+   "font": "fonts/Archivo-ExpandedSemiBold.ttf",
+   "font_size": 15,
+   "fg_color": "#B5B6BD",
+   "text_align": "left",
+   "overflow": "ellipsis"
+  },
+  {
+   "type": "container",
+   "parent": -1,
+   "x": 16,
+   "y": 224,
+   "w": 448,
+   "h": 76,
+   "radius": 16,
+   "bg_color": "#181818"
+  },
+  {
+   "type": "container",
+   "parent": 15,
+   "x": 16,
+   "y": 14,
+   "w": 48,
+   "h": 48,
+   "radius": 24,
+   "bg_color": "#212021"
+  },
+  {
+   "type": "image",
+   "parent": 16,
+   "x": 12,
+   "y": 12,
+   "w": 24,
+   "h": 24,
+   "image": "assets/icons/mic-w.svg"
+  },
+  {
+   "type": "label",
+   "parent": 15,
+   "x": 80,
+   "y": 11,
+   "w": 300,
+   "h": 28,
+   "text": "Hey Grok",
+   "font": "fonts/Inter-SemiBold.ttf",
+   "font_size": 19,
+   "fg_color": "#F7F7F7",
+   "text_align": "left",
+   "overflow": "ellipsis"
+  },
+  {
+   "type": "label",
+   "parent": 15,
+   "x": 80,
+   "y": 41,
+   "w": 330,
+   "h": 24,
+   "text": "Listen for the wake word",
+   "font": "fonts/Inter-Regular.ttf",
+   "font_size": 16,
+   "fg_color": "#9C9A9C",
+   "text_align": "left",
+   "overflow": "ellipsis"
+  },
+  {
+   "type": "toggle",
+   "parent": 15,
+   "name": "swake",
+   "x": 366,
+   "y": 20,
+   "w": 64,
+   "h": 36,
+   "bg_color": "#3A3A3C",
+   "fg_color": "#FF6539",
+   "callback": "swake",
+   "events": [
+    {
+     "event": "click",
+     "action": "call",
+     "arg": 0
+    }
+   ]
+  }
+ ]
+}

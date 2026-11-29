@@ -56,3 +56,10 @@ CONFIG_APP_PROJECT_VER="1.0.0"
 
 CONFIG_TINYUSB_CDC_COUNT=2
 CONFIG_ESP_GSP_MAX_TIMERS=16
+
+# BLE phone setup (components/app_ble) is built but disabled: the S31 BLE
+# controller keeps ~35 KB of internal RAM from boot (libble_app/libbt/btdm
+# .bss), and with it Wi-Fi could not allocate its buffers at startup. To try
+# again: CONFIG_BT_ENABLED=y, CONFIG_BT_NIMBLE_ENABLED=y,
+# CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y, peripheral role only.
+CONFIG_BT_ENABLED=n

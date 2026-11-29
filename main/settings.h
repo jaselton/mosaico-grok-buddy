@@ -12,6 +12,9 @@ typedef struct {
     int brightness;    /* 10-100, daytime */
     bool wake_word;
     bool night_dim;
+    bool haptics;      /* tick the motor on control presses */
+    bool auto_bright;  /* follow the room light (Interaction module) */
+    bool motion_wake;  /* dim when no one is around (Interaction module PIR) */
 } settings_prefs_t;
 
 /** Loads saved settings, applies them and installs the pull-down gesture. UI task. */
@@ -22,3 +25,5 @@ void settings_on_call(uint16_t scene_id, uint16_t action, int32_t value);
 /** If settings is showing, go back to where it was opened from. */
 bool settings_close(void);
 const settings_prefs_t *settings_prefs(void);
+/** Daytime screen brightness right now: the chosen level, or the room-light level on Auto. */
+int settings_day_brightness(void);

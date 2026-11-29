@@ -105,10 +105,11 @@ static const char *TAG = "app_voice";
     " The device has swipeable screens, in order: eyes (your face, home), clock "   \
     "(world-time watch with the alarm hand and a chronograph), calendar (current or " \
     "next event with a countdown, then the ones after), weather (now, next "        \
-    "five hours, pollen), forecast (five days), timer (countdown), workout "        \
+    "five hours, pollen), forecast (five days), radar (live aircraft overhead on a " \
+    "street map; tap a plane for its card), timer (countdown), workout "            \
     "(interval timer) and usage (Grok plan usage and voice minutes). When " OWNER    \
     " asks to see, open or go to one, or asks about their schedule, weather, the "   \
-    "forecast or usage "                                                             \
+    "forecast, planes overhead or usage "                                            \
     "while you answer, call show_screen; say just a few words since they can see "  \
     "it. Use get_weather for the numbers (it includes pollen and the coming days) "  \
     "and get_calendar for events."
@@ -286,6 +287,11 @@ esp_err_t app_voice_wifi_scan(app_voice_wifi_scan_cb_t cb, void *ctx)
 esp_err_t app_voice_wifi_join(const char *ssid, const char *password)
 {
     return voice_wifi_join(ssid, password);
+}
+
+esp_err_t app_voice_wifi_forget(const char *ssid)
+{
+    return voice_wifi_forget(ssid);
 }
 
 void app_voice_wifi_status(char *out, size_t len)
@@ -752,7 +758,7 @@ static void add_int(cJSON *props, const char *key, const char *desc)
 }
 
 /* Screen names Grok can ask for, matching app_voice_screen_t. */
-static const char *const SCREEN_NAMES[] = { "timer", "workout", "eyes", "clock", "weather", "forecast", "usage", "calendar" };
+static const char *const SCREEN_NAMES[] = { "timer", "workout", "eyes", "clock", "weather", "forecast", "usage", "calendar", "radar" };
 #define SCREEN_COUNT (sizeof(SCREEN_NAMES) / sizeof(SCREEN_NAMES[0]))
 
 static void tool_show_screen(const char *args, char *out, size_t len)
@@ -1740,4 +1746,14 @@ void app_voice_request_calendar(void)
 void app_voice_request_weather(void)
 {
     voice_bot_request_weather();
+}
+
+void app_voice_set_air_handler(app_voice_summary_cb_t cb, void *ctx)
+{
+    voice_bot_set_air_cb(cb, ctx);
+}
+
+void app_voice_request_air(void)
+{
+    voice_bot_request_air();
 }

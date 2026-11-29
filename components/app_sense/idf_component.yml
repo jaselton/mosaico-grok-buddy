@@ -1,0 +1,4 @@
+dependencies:
+  mosaico_module_mgr:
+    version: "*"
+    override_path: "../../../../submodule/esp-mosaico-bsp/components/mosaico_module_mgr"

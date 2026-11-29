@@ -24,6 +24,7 @@
 #define GSP_BUNDLE_SCENE_WEATHER GSP_BRIDGE_BUNDLE_SCENE_WEATHER
 #define GSP_BUNDLE_SCENE_FORECAST GSP_BRIDGE_BUNDLE_SCENE_FORECAST
 #define GSP_BUNDLE_SCENE_CALENDAR GSP_BRIDGE_BUNDLE_SCENE_CALENDAR
+#define GSP_BUNDLE_SCENE_RADAR GSP_BRIDGE_BUNDLE_SCENE_RADAR
 #define GSP_BUNDLE_SCENE_SETTINGS GSP_BRIDGE_BUNDLE_SCENE_SETTINGS
 #define GSP_BUNDLE_SCENE_WIFI GSP_BRIDGE_BUNDLE_SCENE_WIFI
 #define GSP_BUNDLE_SCENE_WIFIPASS GSP_BRIDGE_BUNDLE_SCENE_WIFIPASS
@@ -843,19 +844,48 @@ void app_buddy_screen_ids(app_buddy_screen_ids_t *out)
     out->workout_round = GSP_WORKOUT_BIND_WROUND;
     out->workout_btn = GSP_WORKOUT_BIND_WBTN;
     out->settings_scene = GSP_BUNDLE_SCENE_SETTINGS;
-    out->settings_volv = GSP_SETTINGS_BIND_SVOLV;
-    out->settings_brv = GSP_SETTINGS_BIND_SBRV;
     out->settings_wifi = GSP_SETTINGS_BIND_SWIFI;
-    out->settings_key_vol = GSP_SETTINGS_OBJ_KEY_SVOL;
-    out->settings_key_br = GSP_SETTINGS_OBJ_KEY_SBR;
-    out->settings_key_wake = GSP_SETTINGS_OBJ_KEY_SWAKE;
-    out->settings_key_dim = GSP_SETTINGS_OBJ_KEY_SDIM;
-    out->settings_act_vol = GSP_SETTINGS_ACT_ID_SVOL;
-    out->settings_act_br = GSP_SETTINGS_ACT_ID_SBR;
-    out->settings_act_wake = GSP_SETTINGS_ACT_ID_SWAKE;
-    out->settings_act_dim = GSP_SETTINGS_ACT_ID_SDIM;
+    out->settings_disp = GSP_SETTINGS_BIND_SDISP;
+    out->settings_snd = GSP_SETTINGS_BIND_SSND;
     out->settings_act_done = GSP_SETTINGS_ACT_ID_SDONE;
     out->settings_act_wifi = GSP_SETTINGS_ACT_ID_SWIFIB;
+    out->settings_act_disp = GSP_SETTINGS_ACT_ID_SDISPB;
+    out->settings_act_snd = GSP_SETTINGS_ACT_ID_SSNDB;
+    out->settings_act_about = GSP_SETTINGS_ACT_ID_SABTB;
+    out->disp_scene = GSP_BUNDLE_SCENE_SDISPLAY;
+    out->disp_act_back = GSP_SDISPLAY_ACT_ID_DBACK;
+    out->disp_act_br = GSP_SDISPLAY_ACT_ID_SBR;
+    out->disp_act_dim = GSP_SDISPLAY_ACT_ID_SDIM;
+    out->disp_act_hap = GSP_SDISPLAY_ACT_ID_SHAP;
+    out->disp_key_dim = GSP_SDISPLAY_OBJ_KEY_SDIM;
+    out->disp_key_hap = GSP_SDISPLAY_OBJ_KEY_SHAP;
+    out->disp_key_mot = GSP_SDISPLAY_OBJ_KEY_SMOT;
+    out->disp_act_mot = GSP_SDISPLAY_ACT_ID_SMOT;
+    out->disp_mot_sub = GSP_SDISPLAY_BIND_SMOTS;
+    const uint16_t dbg[6] = { GSP_SDISPLAY_BIND_SBC0, GSP_SDISPLAY_BIND_SBC1, GSP_SDISPLAY_BIND_SBC2,
+                              GSP_SDISPLAY_BIND_SBC3, GSP_SDISPLAY_BIND_SBC4, GSP_SDISPLAY_BIND_SBC5 };
+    const uint16_t dfg[6] = { GSP_SDISPLAY_BIND_SBT0, GSP_SDISPLAY_BIND_SBT1, GSP_SDISPLAY_BIND_SBT2,
+                              GSP_SDISPLAY_BIND_SBT3, GSP_SDISPLAY_BIND_SBT4, GSP_SDISPLAY_BIND_SBT5 };
+    memcpy(out->disp_seg_bg, dbg, sizeof(dbg));
+    memcpy(out->disp_seg_fg, dfg, sizeof(dfg));
+    out->snd_scene = GSP_BUNDLE_SCENE_SSOUND;
+    out->snd_act_back = GSP_SSOUND_ACT_ID_VBACK;
+    out->snd_act_vol = GSP_SSOUND_ACT_ID_SVOL;
+    out->snd_act_wake = GSP_SSOUND_ACT_ID_SWAKE;
+    out->snd_key_wake = GSP_SSOUND_OBJ_KEY_SWAKE;
+    out->toggle_track_prop = GSP_SDISPLAY_PROP_KEY_TRACK_COLOR;
+    const uint16_t vbg[5] = { GSP_SSOUND_BIND_SVC0, GSP_SSOUND_BIND_SVC1, GSP_SSOUND_BIND_SVC2,
+                              GSP_SSOUND_BIND_SVC3, GSP_SSOUND_BIND_SVC4 };
+    const uint16_t vfg[5] = { GSP_SSOUND_BIND_SVT0, GSP_SSOUND_BIND_SVT1, GSP_SSOUND_BIND_SVT2,
+                              GSP_SSOUND_BIND_SVT3, GSP_SSOUND_BIND_SVT4 };
+    memcpy(out->snd_seg_bg, vbg, sizeof(vbg));
+    memcpy(out->snd_seg_fg, vfg, sizeof(vfg));
+    out->about_scene = GSP_BUNDLE_SCENE_SABOUT;
+    out->about_act_back = GSP_SABOUT_ACT_ID_ABACK;
+    out->about_ver = GSP_SABOUT_BIND_SVER;
+    out->about_net = GSP_SABOUT_BIND_SNET;
+    out->about_bat = GSP_SABOUT_BIND_SBAT;
+    out->about_up = GSP_SABOUT_BIND_SUP;
     out->wifi_scene = GSP_BUNDLE_SCENE_WIFI;
     out->wifi_stat = GSP_WIFI_BIND_WSTAT;
     const uint16_t wn[6] = { GSP_WIFI_BIND_WN0, GSP_WIFI_BIND_WN1, GSP_WIFI_BIND_WN2,
@@ -864,6 +894,20 @@ void app_buddy_screen_ids(app_buddy_screen_ids_t *out)
                              GSP_WIFI_BIND_WS3, GSP_WIFI_BIND_WS4, GSP_WIFI_BIND_WS5 };
     memcpy(out->wifi_name, wn, sizeof(wn));
     memcpy(out->wifi_sig, ws, sizeof(ws));
+    const uint16_t wv[6] = { GSP_WIFI_BIND_WV0, GSP_WIFI_BIND_WV1, GSP_WIFI_BIND_WV2,
+                             GSP_WIFI_BIND_WV3, GSP_WIFI_BIND_WV4, GSP_WIFI_BIND_WV5 };
+    memcpy(out->wifi_vis, wv, sizeof(wv));
+    out->wifi_cur_vis = GSP_WIFI_BIND_WCV;
+    out->wifi_cur_name = GSP_WIFI_BIND_WCN;
+    out->wifi_cur_ip = GSP_WIFI_BIND_WCIP;
+    out->wifi_forget_txt = GSP_WIFI_BIND_WFGT;
+    out->wifi_act_forget = GSP_WIFI_ACT_ID_WFORGET;
+    out->wifi_act_phone = GSP_WIFI_ACT_ID_WPHONE;
+    out->ble_scene = GSP_BUNDLE_SCENE_SBLE;
+    out->ble_name = GSP_SBLE_BIND_BNAME;
+    out->ble_code = GSP_SBLE_BIND_BCODE;
+    out->ble_stat = GSP_SBLE_BIND_BSTAT;
+    out->ble_act_back = GSP_SBLE_ACT_ID_BBACK;
     out->wifi_act_back = GSP_WIFI_ACT_ID_WBACK;
     out->wifi_act_row = GSP_WIFI_ACT_ID_WROW;
     out->wifi_act_scan = GSP_WIFI_ACT_ID_WSCAN;
@@ -872,6 +916,8 @@ void app_buddy_screen_ids(app_buddy_screen_ids_t *out)
     out->pass_text = GSP_WIFIPASS_BIND_PPASS;
     out->pass_act_cancel = GSP_WIFIPASS_ACT_ID_PCANCEL;
     out->pass_act_key = GSP_WIFIPASS_ACT_ID_PKB_KEY;
+    out->radar_scene = GSP_BUNDLE_SCENE_RADAR;
+    out->radar_canvas = GSP_RADAR_BIND_RFACE;
     out->cal_scene = GSP_BUNDLE_SCENE_CALENDAR;
     out->cal_canvas = GSP_CALENDAR_BIND_KFACE;
     out->cal_date = GSP_CALENDAR_BIND_KDATE;

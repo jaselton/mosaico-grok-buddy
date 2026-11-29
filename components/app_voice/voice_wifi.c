@@ -423,16 +423,40 @@ esp_err_t voice_wifi_join(const char *ssid, const char *password)
 
 esp_err_t voice_wifi_forget(const char *ssid)
 {
+    if (!s_events || !ssid) {
+        return ESP_ERR_INVALID_ARG;
+    }
     const int i = find_net(ssid);
-    if (i < 0 || !s_nets[i].saved) {
+    if (i < 0) {
         return ESP_ERR_NOT_FOUND;
     }
+    if (!s_nets[i].saved) {
+        return ESP_ERR_NOT_SUPPORTED;   /* built into the firmware (sdkconfig), not saved on the device */
+    }
+    const bool was_current = i == s_net;
     memmove(&s_nets[i], &s_nets[i + 1], (size_t)(s_net_count - i - 1) * sizeof(net_t));
     --s_net_count;
+    if (s_net > i) {
+        --s_net;
+    }
     if (s_net >= s_net_count) {
         s_net = 0;
     }
     save_list();
+    ESP_LOGI(TAG, "forgot a network (%d left)", s_net_count);
+    if (was_current && s_net_count > 0) {
+        /* We were on it: move to the next one we know. */
+        xTimerStop(s_retry_timer, 0);
+        s_fails = 0;
+        s_switch = false;
+        s_retry_ms = RETRY_MIN_MS;
+        esp_wifi_disconnect();
+        use_net(s_net);
+        esp_wifi_connect();
+    } else if (was_current) {
+        esp_wifi_disconnect();
+        set_status("%s", "No saved networks");
+    }
     return ESP_OK;
 }
 

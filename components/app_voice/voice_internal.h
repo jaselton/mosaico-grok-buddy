@@ -88,4 +88,7 @@ void voice_bot_set_weather_cb(voice_summary_cb_t cb, void *ctx);
 void voice_bot_request_weather(void);
 void voice_bot_set_calendar_cb(voice_summary_cb_t cb, void *ctx);
 void voice_bot_request_calendar(void);
+/** Nearby traffic for the radar (ADS-B feed + relay POST /air); cb gets {"p":[...],"r":{...}} or NULL. */
+void voice_bot_set_air_cb(voice_summary_cb_t cb, void *ctx);
+void voice_bot_request_air(void);
 

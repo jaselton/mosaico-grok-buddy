@@ -29,6 +29,9 @@ void app_motion_set_alarm(bool ringing);
 /** Short purr on the vibration motor (non-blocking; safe from the render task). */
 void app_motion_purr(void);
 
+/** One short haptic tick for a control press (any task; no-op without a motor). */
+void app_motion_tick(void);
+
 #ifdef __cplusplus
 }
 #endif

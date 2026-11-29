@@ -57,7 +57,7 @@ export function placeOf(cf, env) {
 
 function localTime(tz) {
   return new Date().toLocaleString("en-US", {
-    timeZone: tz, weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit",
+    timeZone: tz, weekday: "long", month: "long", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
   });
 }
 

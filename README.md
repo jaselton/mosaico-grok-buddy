@@ -27,6 +27,18 @@ alarm, and can hand real tasks to **your own Grok Bot agent**.
 - **Grok Bot hand-off:** "ask Bob to…" sends a task through the relay to a
   webhook routine on your Grok Bot; when it answers, the buddy chimes and reads
   it out. The bot can also ping you (double chime) when it's waiting on you.
+- **Screens:** a clock with world time, calendar, weather and a 5-day forecast,
+  a live **flight radar** (ADS-B from adsb.fi/adsb.lol on a street map, airline
+  and route labels, tap a plane for its card), countdown and workout timers, and
+  a Grok usage meter.
+- **Vibe Mode-style settings:** pull down from the top of any screen for a
+  Settings list styled after the board's Vibe Mode (Inter and Archivo fonts,
+  dark cards, outline icons): Wi-Fi (current network card, Forget, password
+  keyboard), Display & Haptics (brightness incl. **Auto**, night dim, **Motion
+  Wake**, haptic ticks on every control), Sound & Voice and About.
+- **Interaction module:** with the Interaction board in either slot, the light
+  sensor drives Auto brightness and the PIR dims the screen when no one's
+  around.
 - **Small-speaker audio:** 16 kHz mic uplink; 24 kHz downlink upsampled 2× with a
   windowed-sinc FIR, a 300 ms jitter buffer and a presence EQ.
 
@@ -103,6 +115,13 @@ From the workspace root:
 python mosaico.py iris system-update --project projects/grok_desk_buddy
 ```
 
+**Display memory:** use esp-mosaico-bsp at or after
+[`d9774e5`](https://github.com/esp-mosaico/esp-mosaico-bsp/commit/d9774e5)
+(CO5300 transfers DMA straight from PSRAM). With older BSPs every display chunk
+is bounced through internal RAM, and frames drop (`canvas commit failed`) while
+voice is active. On an older workspace, set `io_config.flags.psram_dma_direct =
+true` in the BSP's `onboard/display.c`.
+
 Prebuilt bundles (generic, no relay or wake word) are attached to
 [Releases](../../releases): install with
 `python mosaico.py iris system-update --project projects/grok_desk_buddy --bundle <file>.irisfw`.
@@ -140,6 +159,12 @@ Prebuilt bundles (generic, no relay or wake word) are attached to
 | `components/app_voice` | Wi-Fi, realtime voice session, audio pipeline, tools, Grok Bot relay client |
 | `components/app_wake` | "Hey Grok" detection: TFLite Micro + the microWakeWord audio frontend |
 | `components/app_motion` | BMI270 gestures (shake, bump, tilt, face-down) and haptics |
+| `components/app_clock` | Clock, timer, workout, weather, forecast, calendar, usage and radar faces |
+| `components/app_sense` | Interaction module light sensor and PIR (Auto brightness, Motion Wake) |
+| `components/app_ble` | Phone Wi-Fi setup over BLE (Espressif provisioning, security 2); off by default, see `sdkconfig.defaults` |
+| `main/settings.c` | Pull-down settings, Wi-Fi page, haptics, brightness policy |
+| `tools/make_vibe_ui.py` | Generates the settings/Wi-Fi scene JSON |
+| `tools/make_radar_map.py`, `tools/make_radar_font.py` | Radar street map (git-ignored output) and glyph atlas |
 | `components/app_alarm` | NTP clock, alarms in NVS, ringing |
 | `components/app_config` | Reads Vibe Mode shared settings |
 | `relay/` | Cloudflare Worker + Durable Object: voice proxy with budget, Grok Bot tasks/results |
@@ -157,5 +182,6 @@ git-ignored.
 
 Apache-2.0 (see [LICENSE](LICENSE)). Vendored: TensorFlow Lite Micro audio
 frontend (Apache-2.0) and kissfft (BSD-3-Clause, notice in its sources) in
-`components/app_wake/frontend`; DejaVu fonts under their own license in
+`components/app_wake/frontend`; Inter and Archivo fonts (SIL OFL 1.1, notices in `components/app_buddy/ui/fonts`);
+Lucide icons (ISC, `components/app_buddy/ui/assets/icons`); DejaVu fonts under their own license in
 `components/app_buddy/ui/fonts/LICENSE`.

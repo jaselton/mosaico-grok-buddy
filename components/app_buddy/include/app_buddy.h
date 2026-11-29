@@ -113,10 +113,20 @@ typedef struct {
     uint16_t workout_scene, workout_canvas, workout_title, workout_phase, workout_digits, workout_round, workout_btn;
     uint16_t cal_scene, cal_canvas, cal_date, cal_allday, cal_when, cal_title, cal_sub, cal_upd;
     uint16_t cal_rt[4], cal_rn[4];
-    uint16_t settings_scene, settings_volv, settings_brv, settings_wifi;   /* scene + label binds */
-    uint32_t settings_key_vol, settings_key_br, settings_key_wake, settings_key_dim;   /* component keys */
-    uint16_t settings_act_vol, settings_act_br, settings_act_wake, settings_act_dim, settings_act_done, settings_act_wifi;
-    uint16_t wifi_scene, wifi_stat, wifi_name[6], wifi_sig[6], wifi_act_back, wifi_act_row, wifi_act_scan;
+    uint16_t radar_scene, radar_canvas;
+    /* Settings list and its pages (Vibe Mode style). Action ids are per scene. */
+    uint16_t settings_scene, settings_wifi, settings_disp, settings_snd;
+    uint16_t settings_act_done, settings_act_wifi, settings_act_disp, settings_act_snd, settings_act_about;
+    uint16_t disp_scene, disp_act_back, disp_act_br, disp_act_dim, disp_act_hap, disp_act_mot, disp_mot_sub;
+    uint16_t disp_seg_bg[6], disp_seg_fg[6];   /* Auto, 20 .. 100 */
+    uint32_t disp_key_dim, disp_key_hap, disp_key_mot;
+    uint16_t snd_scene, snd_act_back, snd_act_vol, snd_act_wake;
+    uint16_t snd_seg_bg[5], snd_seg_fg[5];
+    uint32_t snd_key_wake;
+    uint32_t toggle_track_prop;   /* toggle track colour property (set alongside checked) */
+    uint16_t about_scene, about_act_back, about_ver, about_net, about_bat, about_up;
+    uint16_t wifi_scene, wifi_stat, wifi_name[6], wifi_sig[6], wifi_vis[6], wifi_cur_vis, wifi_cur_name, wifi_cur_ip, wifi_forget_txt, wifi_act_forget, wifi_act_phone, wifi_act_back, wifi_act_row, wifi_act_scan;
+    uint16_t ble_scene, ble_name, ble_code, ble_stat, ble_act_back;   /* phone setup over Bluetooth */
     uint16_t pass_scene, pass_name, pass_text, pass_act_cancel, pass_act_key;
 } app_buddy_screen_ids_t;
 void app_buddy_screen_ids(app_buddy_screen_ids_t *out);

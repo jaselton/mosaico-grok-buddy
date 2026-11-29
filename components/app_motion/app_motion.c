@@ -39,6 +39,8 @@ static const char *TAG = "app_motion";
 #define WOOZY_LOCK_MS    7000      /* no other reactions while woozy plays */
 #define PURR_STRENGTH    55        /* percent */
 #define BUZZ_STRENGTH    90
+#define TICK_STRENGTH    80        /* control tick, as in Vibe Mode */
+#define TICK_MS          18
 
 typedef enum { HAPTIC_NONE, HAPTIC_PURR, HAPTIC_BUZZ } haptic_t;
 
@@ -47,6 +49,7 @@ static struct {
     atomic_int haptic;
     atomic_bool alarm;
     bool motor_ok;
+    esp_timer_handle_t tick_off;
 } m;
 
 static void run_haptic(haptic_t h)
@@ -187,6 +190,26 @@ void app_motion_purr(void)
     atomic_store(&m.haptic, HAPTIC_PURR);
 }
 
+static void tick_off(void *arg)
+{
+    (void)arg;
+    if (!atomic_load(&m.alarm)) {
+        bsp_motor_set_strength(0);
+    }
+}
+
+void app_motion_tick(void)
+{
+    /* A short pulse straight away (the motion task only wakes every 40 ms); an
+     * esp_timer turns it off. Skipped while the alarm owns the motor. */
+    if (!m.motor_ok || !m.tick_off || atomic_load(&m.alarm)) {
+        return;
+    }
+    bsp_motor_set_strength(TICK_STRENGTH);
+    esp_timer_stop(m.tick_off);
+    esp_timer_start_once(m.tick_off, TICK_MS * 1000);
+}
+
 esp_err_t app_motion_start(const app_motion_config_t *config)
 {
     if (!config || !config->buddy) {
@@ -205,6 +228,8 @@ esp_err_t app_motion_start(const app_motion_config_t *config)
     m.motor_ok = bsp_motor_init() == ESP_OK;
     if (m.motor_ok) {
         bsp_motor_set_strength(0);   /* make sure it starts off */
+        const esp_timer_create_args_t t = { .callback = tick_off, .name = "hap_tick" };
+        esp_timer_create(&t, &m.tick_off);
     }
     if (xTaskCreateWithCaps(motion_task, "motion", 4096, NULL, 3, NULL, MALLOC_CAP_SPIRAM) != pdPASS) {
         return ESP_ERR_NO_MEM;

@@ -42,6 +42,9 @@ void app_voice_request_weather(void);
 /** Calendar from the relay (GET /calendar), same contract as the summary. */
 void app_voice_set_calendar_handler(app_voice_summary_cb_t cb, void *ctx);
 void app_voice_request_calendar(void);
+/** Nearby air traffic for the radar screen, same contract as the summary. */
+void app_voice_set_air_handler(app_voice_summary_cb_t cb, void *ctx);
+void app_voice_request_air(void);
 
 /** Workout and timer beeps through the speaker (any task, non-blocking). */
 typedef enum {
@@ -73,6 +76,9 @@ typedef void (*app_voice_wifi_scan_cb_t)(const app_voice_wifi_ap_t *aps, int cou
 esp_err_t app_voice_wifi_scan(app_voice_wifi_scan_cb_t cb, void *ctx);
 esp_err_t app_voice_wifi_join(const char *ssid, const char *password);
 void app_voice_wifi_status(char *out, size_t len);
+/** Forget a network saved from the Wi-Fi page (moves on if it was the current
+ * one). ESP_ERR_NOT_SUPPORTED for the networks built into the firmware. */
+esp_err_t app_voice_wifi_forget(const char *ssid);
 
 /** Speaker volume 0-100 (settings screen). Any task. */
 void app_voice_set_volume(int percent);
@@ -91,6 +97,7 @@ typedef enum {
     APP_VOICE_SCREEN_FORECAST,
     APP_VOICE_SCREEN_USAGE,
     APP_VOICE_SCREEN_CALENDAR,
+    APP_VOICE_SCREEN_RADAR,
 } app_voice_screen_t;
 typedef void (*app_voice_screen_cb_t)(app_voice_screen_t screen, void *ctx);
 void app_voice_set_screen_handler(app_voice_screen_cb_t cb, void *ctx);

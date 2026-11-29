@@ -8,6 +8,7 @@
 #include "app_voice.h"
 #include "app_workout.h"
 #include "app_camera.h"
+#include "app_sense.h"
 #include "bsp/display.h"
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +18,8 @@
 #include "bsp/button.h"
 #include "freertos/FreeRTOS.h"
 #include <stdatomic.h>
+
+#include "esp_timer.h"
 #include "esp_log.h"
 #include "iris_ota_support.h"
 #include "iris_screen_mirror.h"
@@ -119,6 +122,7 @@ static void on_show_screen(app_voice_screen_t scr, void *ctx)
     case APP_VOICE_SCREEN_WEATHER: scene = s_ids.weather_scene; break;
     case APP_VOICE_SCREEN_FORECAST: scene = s_ids.forecast_scene; break;
     case APP_VOICE_SCREEN_CALENDAR: scene = s_ids.cal_scene; break;
+    case APP_VOICE_SCREEN_RADAR: scene = s_ids.radar_scene; break;
     case APP_VOICE_SCREEN_USAGE: scene = s_ids.usage_scene; break;
     case APP_VOICE_SCREEN_TIMER:
     default: scene = s_ids.timer_scene; break;
@@ -145,7 +149,7 @@ static void button_tick(esp_gsp_handle_t ui, void *ctx)
     (void)ctx;
     if (atomic_exchange(&s_btn_next, 0) && !settings_close()) {
         const uint16_t order[] = { s_ids.buddy_scene, s_ids.clock_scene, s_ids.cal_scene, s_ids.weather_scene,
-                                   s_ids.forecast_scene, s_ids.timer_scene, s_ids.workout_scene, s_ids.usage_scene };
+                                   s_ids.forecast_scene, s_ids.radar_scene, s_ids.timer_scene, s_ids.workout_scene, s_ids.usage_scene };
         const int n = (int)(sizeof(order) / sizeof(order[0]));
         int i = 0;
         while (i < n && order[i] != s_scene) {
@@ -200,8 +204,26 @@ static void on_usage_note(const char *note)
 #define NIGHT_END_H   6
 #define NIGHT_BRIGHTNESS 12
 
+/* UI watchdog: the UI task bumps a heartbeat from this 2 s timer. If it stops
+ * for 15 s the screen is frozen (a blocked render/touch path), so abort: the
+ * core dump keeps every task's backtrace for `iris crash`, and the reboot
+ * brings the buddy back on its own. */
+static atomic_llong s_ui_beat_us;
+
+static void ui_watchdog(void *arg)
+{
+    (void)arg;
+    const int64_t beat = atomic_load(&s_ui_beat_us);
+    if (beat && esp_timer_get_time() - beat > 15LL * 1000 * 1000) {
+        ESP_LOGE(TAG, "UI task stalled for %lld s: aborting for a core dump",
+                 (long long)((esp_timer_get_time() - beat) / 1000000));
+        abort();
+    }
+}
+
 static void night_tick(esp_gsp_handle_t ui, void *ctx)
 {
+    atomic_store(&s_ui_beat_us, esp_timer_get_time());
     (void)ui;
     (void)ctx;
     static int shown = -1;
@@ -221,7 +243,7 @@ static void night_tick(esp_gsp_handle_t ui, void *ctx)
     const bool dim = night && app_voice_night_active();
     if (dim != shown) {
         shown = dim;
-        bsp_display_brightness_set(dim ? NIGHT_BRIGHTNESS : settings_prefs()->brightness);
+        bsp_display_brightness_set(dim ? NIGHT_BRIGHTNESS : settings_day_brightness());
         app_buddy_set_sleep(application.controller, dim);
         ESP_LOGI(TAG, "night %s", dim ? "dim" : "bright");
     }
@@ -302,6 +324,8 @@ void app_main(void)
     memcpy(clock_ids.forecast_pop, ids.forecast_pop, sizeof(ids.forecast_pop));
     memcpy(clock_ids.forecast_lo, ids.forecast_lo, sizeof(ids.forecast_lo));
     memcpy(clock_ids.forecast_hi, ids.forecast_hi, sizeof(ids.forecast_hi));
+    clock_ids.radar_scene = ids.radar_scene;
+    clock_ids.radar_canvas = ids.radar_canvas;
     clock_ids.cal_scene = ids.cal_scene;
     clock_ids.cal_canvas = ids.cal_canvas;
     clock_ids.cal_date = ids.cal_date;
@@ -322,6 +346,11 @@ void app_main(void)
         start_ai_button();
         settings_start(application.ui, &s_ids);
         esp_gsp_timer_create(application.ui, 2000, night_tick, NULL);
+        static esp_timer_handle_t wd;
+        const esp_timer_create_args_t wa = { .callback = ui_watchdog, .name = "ui_wd" };
+        if (esp_timer_create(&wa, &wd) == ESP_OK) {
+            esp_timer_start_periodic(wd, 3LL * 1000 * 1000);
+        }
     }
     heap_mark("ready");
     /* Last, so the camera probe's short-lived tasks don't split the DMA heap. */
@@ -329,6 +358,10 @@ void app_main(void)
         ESP_LOGW(TAG, "camera support unavailable");
     }
     heap_mark("after camera probe");
+    /* Interaction module (either slot): room light for Auto brightness, PIR for Motion Wake. */
+    if (app_sense_start() == ESP_OK) {
+        heap_mark("after interaction module");
+    }
     if (voice_err == ESP_OK) {
         ESP_LOGI(TAG, "Grok desk buddy ready (tap to talk)");
     } else {
