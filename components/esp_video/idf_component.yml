@@ -1,0 +1,6 @@
+## Overrides espressif/esp_video with the ESP-Claw fork (DVP capture works on the S31 with it; stock 2.6.0 times out).
+dependencies:
+
+  tda-2030/claw_video:
+    version: ^2.1
+    public: true

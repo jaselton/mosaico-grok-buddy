@@ -851,6 +851,18 @@ void settings_scene_changed(uint16_t scene_id)
     show_summaries();
 }
 
+void settings_show(uint16_t scene)
+{
+    if (is_util(scene)) {
+        if (!is_util(st.current)) {
+            st.back_to = st.current;
+        }
+        st.opening = true;                       /* the settings list: a real open */
+        st.nav = true;                           /* its pages: arrived from settings */
+    }
+    esp_gsp_goto_scene(st.ui, scene, ESP_GSP_CROSS_FADE);
+}
+
 bool settings_close(void)
 {
     if (!is_page(st.current)) {

@@ -17,6 +17,7 @@
 #include "settings.h"
 #include "bsp/button.h"
 #include "freertos/FreeRTOS.h"
+#include <stdlib.h>
 #include <stdatomic.h>
 
 #include "esp_timer.h"
@@ -204,6 +205,43 @@ static void on_usage_note(const char *note)
 #define NIGHT_END_H   6
 #define NIGHT_BRIGHTNESS 12
 
+/* Developer RPC (service 'GS'), for screenshots without touching the board:
+ *   method 1, payload "N": show scene N (settings pages included)
+ *   method 2, payload "N": eyes state N (0 idle, 1 listening, 2 thinking, 3 speaking)
+ *   method 3: camera self-test (one JPEG capture; reports error, size, time)
+ *   e.g. mosaico.py iris rpc 18259 1 --payload 2 */
+static esp_err_t dev_rpc(const esp_iris_rpc_request_t *req, uint8_t *resp, size_t cap, size_t *out, void *ctx)
+{
+    (void)ctx;
+    char arg[8] = { 0 };
+    if (req->payload && req->payload_size) {
+        memcpy(arg, req->payload, req->payload_size < sizeof(arg) - 1 ? req->payload_size : sizeof(arg) - 1);
+    }
+    const int v = atoi(arg);
+    if (req->method_id == 1) {
+        settings_show((uint16_t)v);
+    } else if (req->method_id == 2 && v >= 0 && v < APP_BUDDY_STATE_COUNT) {
+        app_buddy_request_state(application.controller, (app_buddy_state_t)v);
+        app_buddy_set_level(application.controller, v == APP_BUDDY_IDLE ? 0 : 70);
+    } else if (req->method_id == 3) {
+        /* Camera self-test: one JPEG capture, report size and time. */
+        uint8_t *jpg = NULL;
+        size_t len = 0;
+        const int64_t t0 = esp_timer_get_time();
+        const esp_err_t err = app_camera_capture_jpeg(&jpg, &len);
+        const int ms = (int)((esp_timer_get_time() - t0) / 1000);
+        *out = (size_t)snprintf((char *)resp, cap, "%s %u bytes %d ms soi=%02x%02x",
+                                esp_err_to_name(err), (unsigned)len, ms,
+                                jpg && len > 1 ? jpg[0] : 0, jpg && len > 1 ? jpg[1] : 0);
+        heap_caps_free(jpg);
+        return ESP_OK;
+    } else {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out = (size_t)snprintf((char *)resp, cap, "ok %d", v);
+    return ESP_OK;
+}
+
 /* UI watchdog: the UI task bumps a heartbeat from this 2 s timer. If it stops
  * for 15 s the screen is frozen (a blocked render/touch path), so abort: the
  * core dump keeps every task's backtrace for `iris crash`, and the reboot
@@ -346,6 +384,10 @@ void app_main(void)
         start_ai_button();
         settings_start(application.ui, &s_ids);
         esp_gsp_timer_create(application.ui, 2000, night_tick, NULL);
+        for (uint16_t m = 1; m <= 3; m++) {
+            const esp_err_t re = esp_iris_rpc_register(0x4753, m, dev_rpc, NULL);
+            if (re != ESP_OK) ESP_LOGW(TAG, "dev rpc %u: %s", m, esp_err_to_name(re));
+        }
         static esp_timer_handle_t wd;
         const esp_timer_create_args_t wa = { .callback = ui_watchdog, .name = "ui_wd" };
         if (esp_timer_create(&wa, &wd) == ESP_OK) {

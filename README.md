@@ -122,6 +122,16 @@ is bounced through internal RAM, and frames drop (`canvas commit failed`) while
 voice is active. On an older workspace, set `io_config.flags.psram_dma_direct =
 true` in the BSP's `onboard/display.c`.
 
+**Camera:** two fixes are needed for the Camera module to deliver frames.
+`components/esp_video` swaps espressif/esp_video (2.6.0 times out in
+`VIDIOC_DQBUF` on the ESP32-S31 DVP path) for the ESP-Claw fork
+`tda-2030/claw_video` 2.4.x, the same override ESP-Claw uses. The BSP's
+`mosaico_module_camera` must also have the PWDN fix
+[`b60f5d8`](https://github.com/esp-mosaico/esp-mosaico-bsp/commit/b60f5d8)
+(the module drives PWDN low; older BSPs hold the sensor in power-down). The
+developer RPC `iris rpc 18259 3` runs a one-shot capture and reports the JPEG
+size.
+
 Prebuilt bundles (generic, no relay or wake word) are attached to
 [Releases](../../releases): install with
 `python mosaico.py iris system-update --project projects/grok_desk_buddy --bundle <file>.irisfw`.

@@ -24,6 +24,8 @@ void settings_scene_changed(uint16_t scene_id);
 void settings_on_call(uint16_t scene_id, uint16_t action, int32_t value);
 /** If settings is showing, go back to where it was opened from. */
 bool settings_close(void);
+/** Show any scene, settings pages included, as if reached normally (dev RPC). Any task. */
+void settings_show(uint16_t scene);
 const settings_prefs_t *settings_prefs(void);
 /** Daytime screen brightness right now: the chosen level, or the room-light level on Auto. */
 int settings_day_brightness(void);
