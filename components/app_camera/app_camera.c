@@ -39,6 +39,7 @@ static struct {
 /* Watcher state (see the bottom of the file). */
 static struct {
     atomic_bool want, pause;
+    bool full_res;            /* the light watch mode failed once: stay on the default */
     TaskHandle_t task;
     app_camera_watch_cb_t cb;
     void *ctx;
@@ -291,7 +292,7 @@ esp_err_t app_camera_capture_jpeg(uint8_t **jpeg, size_t *len)
 #define WAVE_SWING    30       /* centroid travel (of 200) between reversals */
 #define WAVE_COOL_US  (2500LL * 1000)
 #ifndef APP_CAMERA_GAZE_FLIP_X
-#define APP_CAMERA_GAZE_FLIP_X 1   /* verified on the board: unflipped, the eyes looked away */
+#define APP_CAMERA_GAZE_FLIP_X 0   /* hand test 11/29: flipped, a hand on the viewer's left read as right */
 #endif
 
 static uint8_t luma_at(const uint8_t *px, uint32_t bpl, uint32_t x, uint32_t y)
@@ -300,6 +301,15 @@ static uint8_t luma_at(const uint8_t *px, uint32_t bpl, uint32_t x, uint32_t y)
     const uint8_t *r0 = px + y * bpl + (x & ~1U) * 2U;
     const uint8_t *r1 = r0 + 2U * bpl;
     return (uint8_t)((r0[1] + r0[3] + r1[1] + r1[3] + 2) >> 2);
+}
+
+/* RGB565 (little-endian): green is 6 bits and carries most of the luma. */
+static uint8_t luma565_at(const uint8_t *px, uint32_t bpl, uint32_t x, uint32_t y)
+{
+    const uint16_t *r0 = (const uint16_t *)(px + y * bpl) + x;
+    const uint16_t *r1 = (const uint16_t *)(px + (y + 2U) * bpl) + x;
+    const unsigned g = ((r0[0] >> 5) & 0x3F) + ((r0[2] >> 5) & 0x3F) + ((r1[0] >> 5) & 0x3F) + ((r1[2] >> 5) & 0x3F);
+    return (uint8_t)(g > 252 ? 252 : g);   /* 4 x 6 bits ~ 0..252 */
 }
 
 typedef struct {
@@ -378,7 +388,8 @@ static void analyze(watch_ctx_t *k, const mosaico_camera_frame_t *fr, app_camera
         const uint32_t y = (uint32_t)((gy * 2 + 1) * (int)(H - 4) / (GRID_H * 2));
         for (int gx = 0; gx < GRID_W; ++gx) {
             const uint32_t x = (uint32_t)((gx * 2 + 1) * (int)(W - 4) / (GRID_W * 2));
-            const uint8_t v = luma_at(px, bpl, x, y);
+            const uint8_t v = fr->pixel_format == V4L2_PIX_FMT_RGB565 ? luma565_at(px, bpl, x, y)
+                                                                     : luma_at(px, bpl, x, y);
             const int d = abs((int)v - (int)k->prev[gy][gx]);
             k->prev[gy][gx] = v;
             d8[gy * GRID_W + gx] = (uint8_t)(d >= DIFF_MIN ? (d > 255 ? 255 : d) : 0);
@@ -443,13 +454,33 @@ static void watch_task(void *arg)
         if (xSemaphoreTake(c.lock, pdMS_TO_TICKS(500)) != pdTRUE) {
             continue;
         }
+        /* Watch in the sensor's light mode (640x480 at 15 fps: about a fifth of
+         * the memory traffic of the 1280x720 default, which starved audio and
+         * the wake word). Fall back to the default if the sensor refuses it. */
         mosaico_camera_handle_t cam = NULL;
-        mosaico_camera_config_t cfg = MOSAICO_CAMERA_DEFAULT_CONFIG();
-        cfg.slot = MOSAICO_MODULE_MGR_SLOT_LEFT;
-        cfg.frame_timeout_ms = FRAME_TIMEOUT_MS;
-        esp_err_t err = mosaico_camera_new(&cfg, &cam);
-        if (err == ESP_OK) {
-            err = mosaico_camera_open(cam);
+        esp_err_t err = ESP_FAIL;
+        for (int attempt = 0; attempt < 2 && err != ESP_OK; ++attempt) {
+            if (cam) {
+                mosaico_camera_close(cam);
+                mosaico_camera_del(cam);
+                cam = NULL;
+            }
+            mosaico_camera_config_t cfg = MOSAICO_CAMERA_DEFAULT_CONFIG();
+            cfg.slot = MOSAICO_MODULE_MGR_SLOT_LEFT;
+            cfg.frame_timeout_ms = FRAME_TIMEOUT_MS;
+            if (attempt == 0 && !wt.full_res) {
+                cfg.width = 640;
+                cfg.height = 480;
+                cfg.pixel_format = V4L2_PIX_FMT_UYVY;
+            }
+            err = mosaico_camera_new(&cfg, &cam);
+            if (err == ESP_OK) {
+                err = mosaico_camera_open(cam);
+            }
+            if (err != ESP_OK && attempt == 0) {
+                ESP_LOGW(TAG, "light watch mode refused (%s); using the default", esp_err_to_name(err));
+                wt.full_res = true;
+            }
         }
         if (err == ESP_OK) {
             err = mosaico_camera_start_stream(cam);
@@ -477,7 +508,7 @@ static void watch_task(void *arg)
             }
             timeouts = 0;
             app_camera_motion_t m;
-            if (fr.pixel_format == V4L2_PIX_FMT_UYVY) {
+            if (fr.pixel_format == V4L2_PIX_FMT_UYVY || fr.pixel_format == V4L2_PIX_FMT_RGB565) {
                 analyze(k, &fr, &m);
             } else {
                 m = (app_camera_motion_t){ 0 };

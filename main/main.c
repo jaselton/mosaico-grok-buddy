@@ -317,11 +317,7 @@ static void on_camera(const app_camera_motion_t *m, void *ctx)
             ESP_LOGI(TAG, "wave: alarm off");
             app_alarm_dismiss();
             app_glow_flash(0, 255, 90, 700);
-        } else if (st == APP_BUDDY_SPEAKING || st == APP_BUDDY_THINKING) {
-            ESP_LOGI(TAG, "wave: stop Grok");
-            app_voice_stop();
-            app_glow_flash(255, 255, 255, 500);
-        } else {
+        } else if (st == APP_BUDDY_IDLE) {
             app_buddy_react(application.controller, APP_BUDDY_REACT_HAPPY);   /* waved hello */
         }
     }
@@ -349,7 +345,9 @@ static void presence_tick(bool dim, bool voice_ok)
         /* No PIR: watch whenever awake. With one: only while someone may be near. */
         const bool near = !app_sense_present() || (pir && now - pir < WATCH_AFTER_PIR_US) ||
                           (cam && now - cam < WATCH_AFTER_CAM_US);
-        const bool want = !face_down && (app_alarm_ringing() || (!dim && (near || st != APP_BUDDY_IDLE)));
+        /* Not during a conversation: streaming the sensor then made Grok's
+         * audio choppy, and talking with your hands read as waves. */
+        const bool want = !face_down && (app_alarm_ringing() || (!dim && near && st == APP_BUDDY_IDLE));
         app_camera_watch(want);
     }
 
