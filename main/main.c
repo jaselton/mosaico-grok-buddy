@@ -533,6 +533,9 @@ void app_main(void)
     } else if (app_camera_present() && app_camera_watch_start(on_camera, NULL) != ESP_OK) {
         ESP_LOGW(TAG, "camera watcher unavailable");
     }
+    if (voice_err == ESP_OK) {
+        app_voice_tools_changed();   /* a session opened during the probe gets the look tool */
+    }
     heap_mark("after camera probe");
     /* Interaction module (either slot): room light for Auto brightness, PIR for Motion Wake. */
     if (app_sense_start() == ESP_OK) {

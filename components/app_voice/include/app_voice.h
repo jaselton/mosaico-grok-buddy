@@ -87,6 +87,10 @@ esp_err_t app_voice_wifi_forget(const char *ssid);
 
 /** Speaker volume 0-100 (settings screen). Any task. */
 void app_voice_set_volume(int percent);
+/** Something Grok's tools depend on changed (the camera probe finished): an
+ *  open session gets its tool list refreshed. Any task. */
+void app_voice_tools_changed(void);
+
 /** Turn listening for "Hey Grok" on or off (taps and the button still work). Any task. */
 void app_voice_set_wake_word(bool on);
 /** True while night mode is in effect (not lifted by a tap or an alarm). */

@@ -316,6 +316,11 @@ void app_voice_set_volume(int percent)
 
 static atomic_bool s_wake_off;
 
+void app_voice_tools_changed(void)
+{
+    post(EV_PREFS);
+}
+
 void app_voice_set_wake_word(bool on)
 {
     atomic_store(&s_wake_off, !on);
@@ -851,9 +856,12 @@ static void add_device_tools(cJSON *tools, bool camera)
     }
 }
 
+static bool s_session_camera;   /* whether the open session was given the look tool */
+
 static void send_session_update(void)
 {
     const bool camera = s.bot_enabled && app_camera_present();   /* look goes through the relay */
+    s_session_camera = camera;
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "type", "session.update");
     cJSON *ss = cJSON_AddObjectToObject(o, "session");
@@ -1324,6 +1332,14 @@ static void on_event(const msg_t *m)
         break;
     case EV_PREFS:
         update_wake_enable();
+        /* The camera turned up (or went) after this session started: a
+         * session opened right after boot, before the camera probe finished,
+         * had no look tool, so "take a picture" got words instead of a photo. */
+        if (s.ws && esp_websocket_client_is_connected(s.ws) &&
+                (s.bot_enabled && app_camera_present()) != s_session_camera) {
+            ESP_LOGI(TAG, "camera %s: updating the session's tools", s_session_camera ? "gone" : "found");
+            send_session_update();
+        }
         break;
     case EV_STOP:
         if (night_active()) {
