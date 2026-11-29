@@ -221,11 +221,12 @@ static struct {
  *   method 2, payload "N": eyes state N (0 idle, 1 listening, 2 thinking, 3 speaking)
  *   method 3: camera self-test (one JPEG capture; reports error, size, time)
  *   method 4: presence status (camera watcher, PIR, light)
+ *   method 5, payload "x,y": point the eyes there for 6 s
  *   e.g. mosaico.py iris rpc 18259 1 --payload 2 */
 static esp_err_t dev_rpc(const esp_iris_rpc_request_t *req, uint8_t *resp, size_t cap, size_t *out, void *ctx)
 {
     (void)ctx;
-    char arg[8] = { 0 };
+    char arg[16] = { 0 };
     if (req->payload && req->payload_size) {
         memcpy(arg, req->payload, req->payload_size < sizeof(arg) - 1 ? req->payload_size : sizeof(arg) - 1);
     }
@@ -246,6 +247,13 @@ static esp_err_t dev_rpc(const esp_iris_rpc_request_t *req, uint8_t *resp, size_
                                 esp_err_to_name(err), (unsigned)len, ms,
                                 jpg && len > 1 ? jpg[0] : 0, jpg && len > 1 ? jpg[1] : 0);
         heap_caps_free(jpg);
+        return ESP_OK;
+    } else if (req->method_id == 5) {
+        /* Point the eyes: payload "x,y" (-100..100, screen coordinates), for 6 s. */
+        int x = 0, y = 0;
+        sscanf(arg, "%d,%d", &x, &y);
+        app_buddy_set_gaze(application.controller, x, y, 6000);
+        *out = (size_t)snprintf((char *)resp, cap, "gaze %d,%d", x, y);
         return ESP_OK;
     } else if (req->method_id == 4) {
         /* Watcher status, for tuning. */
@@ -289,7 +297,7 @@ static void ui_watchdog(void *arg)
 #define WELCOME_AWAY_US       (45LL * 60 * 1000 * 1000)
 #define WELCOME_GAP_US        (60LL * 60 * 1000 * 1000)
 #define CONFIRM_US            (12LL * 1000 * 1000)    /* camera must see the arrival */
-#define GAZE_HOLD_MS          1500
+#define GAZE_HOLD_MS          4000   /* keep watching where they stopped */
 
 
 static void on_camera(const app_camera_motion_t *m, void *ctx)
@@ -510,7 +518,7 @@ void app_main(void)
         start_ai_button();
         settings_start(application.ui, &s_ids);
         esp_gsp_timer_create(application.ui, 2000, night_tick, NULL);
-        for (uint16_t m = 1; m <= 4; m++) {
+        for (uint16_t m = 1; m <= 5; m++) {
             const esp_err_t re = esp_iris_rpc_register(0x4753, m, dev_rpc, NULL);
             if (re != ESP_OK) ESP_LOGW(TAG, "dev rpc %u: %s", m, esp_err_to_name(re));
         }
