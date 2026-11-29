@@ -283,7 +283,7 @@ esp_err_t app_camera_capture_jpeg(uint8_t **jpeg, size_t *len)
 #define GRID_W        48
 #define GRID_H        27
 #define DIFF_MIN      16       /* luma change that counts (4-sample average) */
-#define CELLS_MIN     8        /* fewer changed cells = noise */
+#define CELLS_MIN     39       /* under 3% of the grid = grain (a dark room reads 0-1%; a person 8%+) */
 #define GLOBAL_PCT    45       /* more = exposure or a light switched, not a person */
 #define FRAME_GAP_MS  70       /* ~8 processed frames a second */
 #define WAVE_FRAMES   12       /* look-back for a wave (~1.5 s) */
