@@ -124,7 +124,8 @@ export default {
 
     if (url.pathname === "/usage" && req.method === "GET") {
       if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
-      const limitMin = dailyLimitSeconds(env) / 60;
+      const lim = dailyLimitSeconds(env);
+      const limitMin = Number.isFinite(lim) ? lim / 60 : 0;   // 0 = no daily limit
       const rate = Number(env.USD_PER_MINUTE || "0.08");
       const u = await stub.usage();
       const usd = Object.fromEntries(Object.entries(u.minutes_used).map(([d, m]) => [d, +(m * rate).toFixed(2)]));
@@ -216,7 +217,8 @@ export default {
 
     if (url.pathname === "/summary" && req.method === "GET") {
       if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
-      const limitMin = dailyLimitSeconds(env) / 60;
+      const lim = dailyLimitSeconds(env);
+      const limitMin = Number.isFinite(lim) ? lim / 60 : 0;   // 0 = no daily limit
       const rate = Number(env.USD_PER_MINUTE || "0.08");
       return json(await stub.summary(limitMin, rate));
     }

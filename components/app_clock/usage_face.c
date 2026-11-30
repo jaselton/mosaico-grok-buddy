@@ -262,8 +262,13 @@ static void update_labels(void)
         esp_gsp_set_text(f.ui, f.id.msub, "team numbers not in yet");
         esp_gsp_set_text(f.ui, f.id.week, "");
     }
-    snprintf(buf, sizeof(buf), "voice %d/%d min today, $%.2f", (int)lroundf(u->voice_min), (int)lroundf(u->voice_limit),
-             u->voice_usd < 0 ? 0 : u->voice_usd);
+    if (u->voice_limit > 0) {
+        snprintf(buf, sizeof(buf), "voice %d/%d min today, $%.2f", (int)lroundf(u->voice_min),
+                 (int)lroundf(u->voice_limit), u->voice_usd < 0 ? 0 : u->voice_usd);
+    } else { /* no daily limit on the relay */
+        snprintf(buf, sizeof(buf), "voice %d min today, $%.2f", (int)lroundf(u->voice_min),
+                 u->voice_usd < 0 ? 0 : u->voice_usd);
+    }
     esp_gsp_set_text(f.ui, f.id.voice, buf);
     if (u->has_team && u->age_s > 3600) {
         snprintf(buf, sizeof(buf), "usage %d h old, check Mac", u->age_s / 3600);

@@ -167,10 +167,11 @@ function rewriteFromDevice(data, loc, tools, env) {
 }
 
 // Daily voice budget: the lower of DAILY_MINUTES and DAILY_USD at USD_PER_MINUTE.
+// Unset (or "0") means no daily limit; the per-session cap still applies.
 export function dailyLimitSeconds(env) {
-  const byMinutes = Number(env.DAILY_MINUTES || "20") * 60;
+  const byMinutes = Number(env.DAILY_MINUTES) > 0 ? Number(env.DAILY_MINUTES) * 60 : Infinity;
   const rate = Number(env.USD_PER_MINUTE || "0.08");
-  const byDollars = env.DAILY_USD && rate > 0 ? (Number(env.DAILY_USD) / rate) * 60 : Infinity;
+  const byDollars = Number(env.DAILY_USD) > 0 && rate > 0 ? (Number(env.DAILY_USD) / rate) * 60 : Infinity;
   return Math.floor(Math.min(byMinutes, byDollars));
 }
 
