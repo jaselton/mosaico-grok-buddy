@@ -6,7 +6,7 @@ Grok Bot's webhook routine. Setup steps are in the
 
 | Route | Caller | Purpose |
 | --- | --- | --- |
-| `GET /voice` (WebSocket) | device (`DEVICE_TOKEN`) | Proxied to `wss://api.x.ai/v1/realtime` with `XAI_API_KEY`; daily budget enforced |
+| `GET /voice` (WebSocket) | device (`DEVICE_TOKEN`) | Proxied to `wss://api.x.ai/v1/realtime` with `XAI_API_KEY`; optional daily budget |
 | `GET /usage` | device (`DEVICE_TOKEN`) | Voice minutes used per day and the daily limit |
 | `POST /task` | device (`DEVICE_TOKEN`) | Forward `{task}` to the routine webhook with a reply callback |
 | `POST /result` | Grok Bot (`BOT_TOKEN`) | Store `{request_id, spoken_text, status}`; status `done`, `error` or `attention` |
@@ -15,10 +15,11 @@ Grok Bot's webhook routine. Setup steps are in the
 
 **Voice proxy** (`voice.js`): messages pass through unchanged, so the device
 speaks xAI's protocol; the relay adds the key and pins `XAI_MODEL`. Session
-time is summed per local day (`TIMEZONE`) in the Durable Object; once the
-daily limit (the lower of `DAILY_MINUTES` and `DAILY_USD` / `USD_PER_MINUTE`) is spent, new sessions get
-`{"type":"error","error":{"code":"daily_budget_exhausted"}}` and close code
-4002, and a session is cut at the remaining budget or `MAX_SESSION_SECONDS`.
+time is summed per local day (`TIMEZONE`) in the Durable Object. A session is
+cut at `MAX_SESSION_SECONDS` (`session_time_limit`). If you set a daily limit
+(the lower of `DAILY_MINUTES` and `DAILY_USD` / `USD_PER_MINUTE`; unset = none),
+once it is spent new sessions get
+`{"type":"error","error":{"code":"daily_budget_exhausted"}}` and close code 4002.
 
 **Grok Bot tasks:** 30 tasks and 120 results per hour, 2000-character task and
 answer, 16 KB bodies, rows pruned after a day. The bot token can only post
