@@ -8,7 +8,7 @@ preview_urls = false
 XAI_MODEL = "grok-voice-3.0"   # pinned; grok-voice-latest is an alias that can move
 # DAILY_MINUTES / DAILY_USD: optional daily voice caps (lower wins); unset = no daily limit
 USD_PER_MINUTE = "0.08"        # grok-voice-3.0 list price; update if xAI changes it
-MAX_SESSION_SECONDS = "300"    # hard cap on one voice session
+# MAX_SESSION_SECONDS: optional cap on one voice session; unset = none
 TIMEZONE = "America/Chicago"   # when the day (usage, optional daily caps) rolls over
 
 [[durable_objects.bindings]]

@@ -15,8 +15,8 @@ Grok Bot's webhook routine. Setup steps are in the
 
 **Voice proxy** (`voice.js`): messages pass through unchanged, so the device
 speaks xAI's protocol; the relay adds the key and pins `XAI_MODEL`. Session
-time is summed per local day (`TIMEZONE`) in the Durable Object. A session is
-cut at `MAX_SESSION_SECONDS` (`session_time_limit`). If you set a daily limit
+time is summed per local day (`TIMEZONE`) in the Durable Object. If you set
+`MAX_SESSION_SECONDS`, a session is cut there (`session_time_limit`). If you set a daily limit
 (the lower of `DAILY_MINUTES` and `DAILY_USD` / `USD_PER_MINUTE`; unset = none),
 once it is spent new sessions get
 `{"type":"error","error":{"code":"daily_budget_exhausted"}}` and close code 4002.

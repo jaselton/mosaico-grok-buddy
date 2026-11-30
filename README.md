@@ -49,9 +49,9 @@ xAI bills voice per minute (about $0.05–0.08/min at the time of writing; see
 
 - **Recommended: voice through the relay.** The [`relay/`](relay/) Cloudflare
   Worker holds your xAI key as a secret (nothing extractable on the board),
-  pins the model, caps each session at `MAX_SESSION_SECONDS` and can enforce an
-  optional **daily voice budget** (`DAILY_MINUTES` and/or `DAILY_USD` at
-  `USD_PER_MINUTE`; off unless set); `GET /usage` shows minutes and estimated dollars per day. The Worker fits the
+  pins the model and can enforce optional caps: `MAX_SESSION_SECONDS` per
+  session and a **daily voice budget** (`DAILY_MINUTES` and/or `DAILY_USD` at
+  `USD_PER_MINUTE`); all are off unless set; `GET /usage` shows minutes and estimated dollars per day. The Worker fits the
   free tier.
 - **Fallback: direct.** Without a relay the board connects to xAI itself using a
   key from Vibe Mode or `secrets/xai_api_key`; anyone holding the board could

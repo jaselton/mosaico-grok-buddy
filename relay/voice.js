@@ -200,7 +200,7 @@ export async function handleVoice(req, env, ctx, stub) {
   if (!env.XAI_API_KEY) return new Response("voice not configured", { status: 503 });
 
   const limitSec = dailyLimitSeconds(env);
-  const maxSessionSec = Number(env.MAX_SESSION_SECONDS || "300");
+  const maxSessionSec = Number(env.MAX_SESSION_SECONDS) > 0 ? Number(env.MAX_SESSION_SECONDS) : Infinity;   // unset = no cap
   const pair = new WebSocketPair();
   const [client, dev] = [pair[0], pair[1]];
   dev.binaryType = "arraybuffer";
@@ -255,7 +255,8 @@ export async function handleVoice(req, env, ctx, stub) {
   // Only the daily budget sends daily_budget_exhausted (the device then stops
   // listening for 30 min); hitting the per-session cap just ends this session.
   const budgetBound = left <= maxSessionSec;
-  const cap = setTimeout(() => {
+  const capSec = Math.min(maxSessionSec, left);
+  const cap = Number.isFinite(capSec) ? setTimeout(() => {
     safeSend(dev, JSON.stringify({
       type: "error",
       error: budgetBound
@@ -263,7 +264,7 @@ export async function handleVoice(req, env, ctx, stub) {
         : { code: "session_time_limit", message: "Session time limit reached." },
     }));
     finish(budgetBound ? "budget" : "session_cap");
-  }, Math.min(maxSessionSec, left) * 1000);
+  }, capSec * 1000) : null;   // no caps set: the session runs until either side closes
 
   const loc = placeOf(req.cf, env);
   const tools = [...RELAY_TOOLS, env.CAL_ICS_URLS ? CAL_TOOL : null, peerTool(env)].filter(Boolean);
