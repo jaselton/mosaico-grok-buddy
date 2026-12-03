@@ -1797,6 +1797,16 @@ void app_voice_request_weather(void)
     voice_bot_request_weather();
 }
 
+void app_voice_set_rain_handler(app_voice_rain_cb_t cb, void *ctx)
+{
+    voice_bot_set_rain_cb((voice_rain_cb_t)cb, ctx);
+}
+
+void app_voice_request_rain(void)
+{
+    voice_bot_request_rain();
+}
+
 void app_voice_set_air_handler(app_voice_summary_cb_t cb, void *ctx)
 {
     voice_bot_set_air_cb(cb, ctx);

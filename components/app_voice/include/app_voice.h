@@ -2,6 +2,8 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "app_buddy.h"
 #include "esp_err.h"
@@ -43,6 +45,11 @@ void app_voice_request_summary(void);
 /** Weather from the relay (GET /weather), same contract as the summary. */
 void app_voice_set_weather_handler(app_voice_summary_cb_t cb, void *ctx);
 void app_voice_request_weather(void);
+/** Rain radar frames from the relay (GET /rain, binary; see relay/rain.js). data is NULL on failure and only valid
+ *  during the call; runs on the relay task. */
+typedef void (*app_voice_rain_cb_t)(const uint8_t *data, size_t len, void *ctx);
+void app_voice_set_rain_handler(app_voice_rain_cb_t cb, void *ctx);
+void app_voice_request_rain(void);
 
 /** Calendar from the relay (GET /calendar), same contract as the summary. */
 void app_voice_set_calendar_handler(app_voice_summary_cb_t cb, void *ctx);

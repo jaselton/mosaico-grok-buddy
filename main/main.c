@@ -157,7 +157,8 @@ static void button_tick(esp_gsp_handle_t ui, void *ctx)
     (void)ctx;
     if (atomic_exchange(&s_btn_next, 0) && !settings_close()) {
         const uint16_t order[] = { s_ids.buddy_scene, s_ids.clock_scene, s_ids.cal_scene, s_ids.weather_scene,
-                                   s_ids.forecast_scene, s_ids.radar_scene, s_ids.timer_scene, s_ids.workout_scene,
+                                   s_ids.forecast_scene, s_ids.wx24_scene, s_ids.wxdays_scene, s_ids.wxrain_scene, s_ids.wxsun_scene,
+                                   s_ids.radar_scene, s_ids.timer_scene, s_ids.workout_scene,
                                    app_heph_available() ? s_ids.claude_scene : s_ids.usage_scene,
                                    app_heph_available() ? s_ids.grok_scene : s_ids.usage_scene };
         const int n = (int)(sizeof(order) / sizeof(order[0]));
@@ -513,6 +514,10 @@ void app_main(void)
     const app_heph_ids_t heph_ids = {
         .claude_scene = ids.claude_scene, .claude_canvas = ids.claude_canvas,
         .grok_scene = ids.grok_scene, .grok_canvas = ids.grok_canvas,
+        .wx24_scene = ids.wx24_scene, .wx24_canvas = ids.wx24_canvas,
+        .wxdays_scene = ids.wxdays_scene, .wxdays_canvas = ids.wxdays_canvas,
+        .wxrain_scene = ids.wxrain_scene, .wxrain_canvas = ids.wxrain_canvas,
+        .wxsun_scene = ids.wxsun_scene, .wxsun_canvas = ids.wxsun_canvas,
     };
     if (app_heph_start(application.ui, &heph_ids) != ESP_OK) {
         ESP_LOGW(TAG, "Hephaestion screens not in this build");

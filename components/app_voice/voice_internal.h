@@ -86,6 +86,10 @@ void voice_bot_request_summary(void);
 /* Weather (relay GET /weather), same pattern as the summary. */
 void voice_bot_set_weather_cb(voice_summary_cb_t cb, void *ctx);
 void voice_bot_request_weather(void);
+/* Rain radar (relay GET /rain), binary; data NULL on failure. */
+typedef void (*voice_rain_cb_t)(const uint8_t *data, size_t len, void *ctx);
+void voice_bot_set_rain_cb(voice_rain_cb_t cb, void *ctx);
+void voice_bot_request_rain(void);
 void voice_bot_set_calendar_cb(voice_summary_cb_t cb, void *ctx);
 void voice_bot_request_calendar(void);
 /** Nearby traffic for the radar (ADS-B feed + relay POST /air); cb gets {"p":[...],"r":{...}} or NULL. */

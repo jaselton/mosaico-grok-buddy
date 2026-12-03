@@ -9,6 +9,7 @@ const CACHE_S = 600;
 const HOURS = 12;
 const DAYS = 3;
 const WEEK = 5;   // forecast screen: today + 4
+const TEN = 10;   // ten-day page
 
 const POLLEN_CACHE_S = 3600;
 const pollenLevel = (i) => i < 2.5 ? "low" : i < 4.9 ? "low-med" : i < 7.3 ? "medium" : i < 9.7 ? "med-high" : "high";
@@ -48,9 +49,9 @@ export async function weatherSummary(req, env) {
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day` +
     `&hourly=temperature_2m,weather_code,precipitation_probability,is_day` +
-    `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset` +
+    `&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,sunrise,sunset,wind_speed_10m_max,uv_index_max` +
     `&temperature_unit=${loc.us ? "fahrenheit" : "celsius"}&wind_speed_unit=${loc.us ? "mph" : "kmh"}` +
-    `&timezone=auto&forecast_days=${WEEK + 1}`;
+    `&timezone=auto&forecast_days=${TEN}`;
   const cache = caches.default;
   const key = new Request(url);
   let res = await cache.match(key);
@@ -86,8 +87,26 @@ export async function weatherSummary(req, env) {
     week.push({ d: i === 0 ? "Today" : wd(d.time[i]), hi: r(d.temperature_2m_max[i]), lo: r(d.temperature_2m_min[i]),
       c: d.weather_code[i], p: d.precipitation_probability_max[i] ?? 0 });
   }
+  // Extra pages (ported from the sphere): ten days, the next 24 hours, sun and air.
+  const d10 = [];   // [weekday 0-6 (0 = Sunday), sky code, high, low, rain %, wind max]
+  for (let i = 0; i < TEN && i < d.time.length; i++) {
+    d10.push([new Date(d.time[i] + "T12:00:00Z").getUTCDay(), d.weather_code[i] ?? 0, r(d.temperature_2m_max[i]),
+      r(d.temperature_2m_min[i]), r(d.precipitation_probability_max[i] ?? 0), r(d.wind_speed_10m_max?.[i] ?? 0)]);
+  }
+  const h24 = { h0: Number(h.time[i0].slice(11, 13)),
+    t: h.temperature_2m.slice(i0, i0 + 24).map(r), p: h.precipitation_probability.slice(i0, i0 + 24).map((v) => r(v ?? 0)) };
+  const mins = (t) => (t ? Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16)) : -1);
+  const moon = Math.round((((Date.now() / 86400000 + 2440587.5 - 2451550.1) / 29.530588853) % 1 + 1) % 1 * 100) % 100;
+  let aqi = -1;
+  try {
+    const q = await (await fetch(`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi`,
+      { cf: { cacheTtl: CACHE_S, cacheEverything: true } })).json();
+    if (typeof q?.current?.us_aqi === "number") aqi = r(q.current.us_aqi);
+  } catch { /* air feed down: leave it out */ }
+  const sa = [mins(d.sunrise[0]), mins(d.sunset[0]), moon, r((d.uv_index_max?.[0] ?? -0.1) * 10), aqi];
   return {
     ok: true,
+    d10, h24, sa,
     pollen: pol,
     place: loc.city || loc.place,
     unit: loc.us ? "F" : "C",

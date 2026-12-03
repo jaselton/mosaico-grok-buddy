@@ -21,6 +21,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "app_heph.h"
 #include "app_voice.h"
 #include "cJSON.h"
 #include "esp_heap_caps.h"
@@ -39,7 +40,7 @@ static const char *TAG = "weather_face";
 #define ROW_DX 78.0f
 #define ROW_N 5
 #define ROW_SCALE 0.52f
-#define JSON_MAX 2048
+#define JSON_MAX 4096   /* now also carries the ten-day, 24-hour and sun-and-air data */
 #define HOURS 12
 #define WEEK 5
 #define F_ROW0 106.0f
@@ -699,7 +700,7 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
     (void)ctx;
     const int64_t now = esp_timer_get_time();
     const bool on_weather = f.current == f.id.scene, on_forecast = f.current == f.id.fscene;
-    const bool visible = on_weather || on_forecast;
+    const bool visible = on_weather || on_forecast || app_heph_weather_visible();
     if (!f.last_req_us && now > BOOT_FETCH_US) {
         request(now);   /* once after boot, so the first look is instant */
     } else if (visible && now - f.last_req_us > (f.have && !f.fetch_failed ? REFRESH_US : RETRY_US)) {
@@ -715,12 +716,18 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
     }
     portEXIT_CRITICAL(&f.lock);
     if (fresh) {
+        if (local[0]) {
+            app_heph_set_weather(local);
+        }
         if (local[0] && parse(local)) {
             f.fetch_failed = false;
             f.got_us = now;
         } else {
             f.fetch_failed = true;
             ESP_LOGW(TAG, "weather fetch failed");
+        }
+        if (!on_weather && !on_forecast) {
+            return;
         }
         if (on_weather) {
             render();
@@ -732,7 +739,7 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
     }
     /* Labels every ~30 s while visible keep "updated N min ago" honest. */
     static int64_t last_lbl;
-    if (visible && (fresh || now - last_lbl > 30LL * 1000 * 1000)) {
+    if ((on_weather || on_forecast) && (fresh || now - last_lbl > 30LL * 1000 * 1000)) {
         last_lbl = now;
         if (on_weather) {
             update_labels();

@@ -52,7 +52,9 @@ static struct {
     volatile bool calendar_wanted;
     voice_summary_cb_t calendar_cb;
     void *calendar_ctx;
-    volatile bool weather_wanted;
+    volatile bool weather_wanted, rain_wanted;
+    voice_rain_cb_t rain_cb;
+    void *rain_ctx;
     voice_summary_cb_t weather_cb;
     void *weather_ctx;
     volatile bool air_wanted;
@@ -243,6 +245,37 @@ static void fetch_weather(void)
     const int status = request(HTTP_METHOD_GET, "/weather", NULL);
     if (b.weather_cb) {
         b.weather_cb(status == 200 ? b.resp : NULL, b.weather_ctx);
+    }
+}
+
+/* Rain radar (relay GET /rain, binary, about 50 KB) into the feed buffer; the callback copies what it needs. */
+static void fetch_rain(void)
+{
+    b.rain_wanted = false;
+    char url[URL_MAX + 16];
+    snprintf(url, sizeof(url), "%s/rain", b.base);
+    esp_http_client_config_t cfg = {
+        .url = url,
+        .timeout_ms = HTTP_TIMEOUT_MS,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .event_handler = on_feed,
+        .buffer_size = 2048,
+        .disable_auto_redirect = true,
+    };
+    esp_http_client_handle_t c = esp_http_client_init(&cfg);
+    if (!c) {
+        return;
+    }
+    esp_http_client_set_header(c, "Authorization", b.auth);
+    b.feed_len = 0;
+    const esp_err_t err = esp_http_client_perform(c);
+    const int status = err == ESP_OK ? esp_http_client_get_status_code(c) : 0;
+    esp_http_client_cleanup(c);
+    if (status != 200) {
+        ESP_LOGW(TAG, "/rain: %s HTTP %d", esp_err_to_name(err), status);
+    }
+    if (b.rain_cb) {
+        b.rain_cb(status == 200 ? (const uint8_t *)b.feed : NULL, status == 200 ? b.feed_len : 0, b.rain_ctx);
     }
 }
 
@@ -524,6 +557,9 @@ static void bot_task(void *arg)
         if (b.weather_wanted && voice_wifi_wait_connected(0)) {
             fetch_weather();
         }
+        if (b.rain_wanted && voice_wifi_wait_connected(0)) {
+            fetch_rain();
+        }
         if (b.calendar_wanted && voice_wifi_wait_connected(0)) {
             fetch_calendar();
         }
@@ -639,6 +675,17 @@ void voice_bot_request_calendar(void)
 void voice_bot_request_weather(void)
 {
     b.weather_wanted = true;
+}
+
+void voice_bot_set_rain_cb(voice_rain_cb_t cb, void *ctx)
+{
+    b.rain_ctx = ctx;
+    b.rain_cb = cb;
+}
+
+void voice_bot_request_rain(void)
+{
+    b.rain_wanted = true;
 }
 
 void voice_bot_set_air_cb(voice_summary_cb_t cb, void *ctx)

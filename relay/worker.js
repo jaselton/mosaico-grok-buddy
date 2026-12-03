@@ -9,6 +9,7 @@
 //   POST /team-usage helper (USAGE_TOKEN) -> relay: team usage numbers read on the owner's Mac
 //   POST /claude-usage helper (USAGE_TOKEN) -> relay: Claude plan usage percentages
 //   GET  /summary  device: one small JSON for the usage screen (voice, bot tasks, team)
+//   GET  /rain     device: rain radar frames, binary (rain.js)
 //   GET  /weather  device: current conditions, next 12 hours, next 3 days (weather.js)
 //   GET  /calendar device: the next week of events from CAL_ICS_URLS (calendar.js)
 //   GET  /home     device: lat/lon the radar screen is centred on (air.js)
@@ -24,6 +25,7 @@ import { DurableObject } from "cloudflare:workers";
 import { dailyLimitSeconds, handleVoice } from "./voice.js";
 import { teamUsage } from "./usage.js";
 import { weatherSummary } from "./weather.js";
+import { rainRadar } from "./rain.js";
 import { calendarSummary } from "./calendar.js";
 import { airLabels, home } from "./air.js";
 import { placeOf } from "./voice.js";
@@ -233,6 +235,15 @@ export default {
       const limitMin = Number.isFinite(lim) ? lim / 60 : 0;   // 0 = no daily limit
       const rate = Number(env.USD_PER_MINUTE || "0.08");
       return json(await stub.summary(limitMin, rate));
+    }
+
+    if (url.pathname === "/rain" && req.method === "GET") {
+      if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
+      try {
+        const buf = await rainRadar(req, env);
+        if (!buf) return json({ ok: false, error: "location unknown" }, 404);
+        return new Response(buf, { headers: { "content-type": "application/octet-stream" } });
+      } catch { return json({ ok: false, error: "radar unavailable" }, 502); }
     }
 
     if (url.pathname === "/weather" && req.method === "GET") {

@@ -7,3 +7,5 @@ esp_err_t app_heph_start(esp_gsp_handle_t ui, const app_heph_ids_t *ids) { (void
 void app_heph_scene_changed(uint16_t scene_id) { (void)scene_id; }
 void app_heph_set_summary(const char *json) { (void)json; }
 bool app_heph_usage_visible(void) { return false; }
+void app_heph_set_weather(const char *json) { (void)json; }
+bool app_heph_weather_visible(void) { return false; }

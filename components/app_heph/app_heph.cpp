@@ -8,19 +8,25 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "app_voice.h"
 #include "heph_faces.h"
 
 static const char* TAG = "app_heph";
 
 namespace {
 struct Screen { uint16_t scene, canvas; void (*draw)(); uint32_t (*key)(); };
-Screen screens[2];
+Screen screens[8];
+enum Kind { K_USAGE, K_WX, K_RAIN };
+Kind kinds[8];
 int nScreens = 0, shown = -1;
 uint32_t lastKey = 0xFFFFFFFFu;
 esp_gsp_handle_t ui = nullptr;
 portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 char* pending = nullptr;          // summary JSON from the relay task, parsed on the UI tick
 bool pendingNew = false;
+char* pendingWx = nullptr;        // weather JSON, same hand-off
+bool pendingWxNew = false;
+constexpr size_t WX_MAX = 4096;
 
 void draw_cb(const esp_gsp_canvas_surface_t* s, void* ctx) {
   (void)ctx;
@@ -47,6 +53,13 @@ void tick(esp_gsp_handle_t, void*) {
   if (pendingNew && pending) { strlcpy(local, pending, sizeof local); pendingNew = false; fresh = true; }
   portEXIT_CRITICAL(&lock);
   if (fresh) heph::set_summary(local);
+  static char wx[WX_MAX];
+  fresh = false;
+  portENTER_CRITICAL(&lock);
+  if (pendingWxNew && pendingWx) { strlcpy(wx, pendingWx, sizeof wx); pendingWxNew = false; fresh = true; }
+  portEXIT_CRITICAL(&lock);
+  if (fresh) heph::set_weather(wx);
+  if (heph::rain_poll(shown >= 0 && kinds[shown] == K_RAIN)) app_voice_request_rain();
   redraw(false);
 }
 }  // namespace
@@ -57,10 +70,17 @@ extern "C" esp_err_t app_heph_start(esp_gsp_handle_t h, const app_heph_ids_t* id
   ui = h;
   heph::fb = (uint16_t*)heap_caps_malloc(heph::PW * heph::PW * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   pending = (char*)heap_caps_calloc(1, 1280, MALLOC_CAP_SPIRAM);
-  if (!heph::fb || !pending) return ESP_ERR_NO_MEM;
+  pendingWx = (char*)heap_caps_calloc(1, WX_MAX, MALLOC_CAP_SPIRAM);
+  if (!heph::fb || !pending || !pendingWx) return ESP_ERR_NO_MEM;
   heph::fill(0);
-  screens[nScreens++] = {ids->claude_scene, ids->claude_canvas, heph::draw_claude, heph::usage_key};
-  screens[nScreens++] = {ids->grok_scene, ids->grok_canvas, heph::draw_grok, heph::usage_key};
+  auto add = [](uint16_t scene, uint16_t canvas, void (*draw)(), uint32_t (*key)(), Kind k) { kinds[nScreens] = k; screens[nScreens++] = {scene, canvas, draw, key}; };
+  add(ids->claude_scene, ids->claude_canvas, heph::draw_claude, heph::usage_key, K_USAGE);
+  add(ids->grok_scene, ids->grok_canvas, heph::draw_grok, heph::usage_key, K_USAGE);
+  add(ids->wx24_scene, ids->wx24_canvas, heph::draw_wx_today, heph::wx_key, K_WX);
+  add(ids->wxdays_scene, ids->wxdays_canvas, heph::draw_wx_days, heph::wx_key, K_WX);
+  add(ids->wxrain_scene, ids->wxrain_canvas, heph::draw_wx_rain, heph::rain_key, K_RAIN);
+  add(ids->wxsun_scene, ids->wxsun_canvas, heph::draw_wx_sun, heph::wx_key, K_WX);
+  app_voice_set_rain_handler([](const uint8_t* d, size_t n, void*) { heph::rain_in(d, n); }, nullptr);
   esp_gsp_timer_create(ui, 250, tick, nullptr);
   ESP_LOGI(TAG, "%d screens ready", nScreens);
   return ESP_OK;
@@ -81,4 +101,13 @@ extern "C" void app_heph_set_summary(const char* json) {
   portEXIT_CRITICAL(&lock);
 }
 
-extern "C" bool app_heph_usage_visible(void) { return shown >= 0; }
+extern "C" bool app_heph_usage_visible(void) { return shown >= 0 && kinds[shown] == K_USAGE; }
+
+extern "C" void app_heph_set_weather(const char* json) {
+  if (!json || !pendingWx) return;
+  portENTER_CRITICAL(&lock);
+  strlcpy(pendingWx, json, WX_MAX); pendingWxNew = true;
+  portEXIT_CRITICAL(&lock);
+}
+
+extern "C" bool app_heph_weather_visible(void) { return shown >= 0 && kinds[shown] != K_USAGE; }
