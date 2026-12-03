@@ -133,7 +133,7 @@ static void on_show_screen(app_voice_screen_t scr, void *ctx)
     case APP_VOICE_SCREEN_RADAR: scene = s_ids.radar_scene; break;
     case APP_VOICE_SCREEN_USAGE: scene = app_heph_available() ? s_ids.grok_scene : s_ids.usage_scene; break;
     case APP_VOICE_SCREEN_TIMER:
-    default: scene = s_ids.timer_scene; break;
+    default: scene = app_heph_available() ? s_ids.cockpit_scene : s_ids.timer_scene; break;
     }
     esp_gsp_goto_scene(application.ui, scene, ESP_GSP_CROSS_FADE);
 }
@@ -156,9 +156,12 @@ static void button_tick(esp_gsp_handle_t ui, void *ctx)
 {
     (void)ctx;
     if (atomic_exchange(&s_btn_next, 0) && !settings_close()) {
-        const uint16_t order[] = { s_ids.buddy_scene, s_ids.clock_scene, s_ids.cal_scene, s_ids.weather_scene,
+        const bool heph = app_heph_available();
+        const uint16_t order[] = { s_ids.buddy_scene, s_ids.clock_scene,
+                                   heph ? s_ids.titanium_scene : s_ids.clock_scene, heph ? s_ids.dive_scene : s_ids.clock_scene,
+                                   s_ids.cal_scene, s_ids.weather_scene,
                                    s_ids.forecast_scene, s_ids.wx24_scene, s_ids.wxdays_scene, s_ids.wxrain_scene, s_ids.wxsun_scene,
-                                   s_ids.radar_scene, s_ids.timer_scene, s_ids.workout_scene,
+                                   s_ids.radar_scene, heph ? s_ids.cockpit_scene : s_ids.timer_scene, s_ids.workout_scene,
                                    app_heph_available() ? s_ids.claude_scene : s_ids.usage_scene,
                                    app_heph_available() ? s_ids.grok_scene : s_ids.usage_scene,
                                    app_heph_available() ? s_ids.card_scene : s_ids.usage_scene,
@@ -522,6 +525,9 @@ void app_main(void)
         .wxsun_scene = ids.wxsun_scene, .wxsun_canvas = ids.wxsun_canvas,
         .card_scene = ids.card_scene, .card_canvas = ids.card_canvas,
         .notes_scene = ids.notes_scene, .notes_canvas = ids.notes_canvas,
+        .titanium_scene = ids.titanium_scene, .titanium_canvas = ids.titanium_canvas,
+        .dive_scene = ids.dive_scene, .dive_canvas = ids.dive_canvas,
+        .cockpit_scene = ids.cockpit_scene, .cockpit_canvas = ids.cockpit_canvas,
     };
     if (app_heph_start(application.ui, &heph_ids) != ESP_OK) {
         ESP_LOGW(TAG, "Hephaestion screens not in this build");

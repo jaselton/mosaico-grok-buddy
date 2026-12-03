@@ -28,4 +28,15 @@ bool card_alert();
 void card_leave();             // the card screen was left while alerting
 bool card_tap(float x, float y);
 bool take_pick(char* id, size_t n, int* pick);
+void draw_titanium();
+void draw_dive();
+uint32_t watch_key();
+bool titanium_tap(float x, float y);
+bool dive_tap(float x, float y);
+void draw_timer();
+uint32_t timer_key();
+bool timer_tap(float x, float y);
+bool timer_drag_begin(float x, float y);
+void timer_drag(float x, float y);
+void timer_drag_end(bool cancel);
 }  // namespace heph

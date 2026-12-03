@@ -126,6 +126,8 @@ typedef struct {
     uint16_t wx24_scene, wx24_canvas, wxdays_scene, wxdays_canvas;   /* ... and weather pages */
     uint16_t wxrain_scene, wxrain_canvas, wxsun_scene, wxsun_canvas;
     uint16_t card_scene, card_canvas, notes_scene, notes_canvas;   /* ... cards and the notification log */
+    uint16_t titanium_scene, titanium_canvas, dive_scene, dive_canvas;   /* ... watch faces */
+    uint16_t cockpit_scene, cockpit_canvas;                              /* ... and the cockpit timer */
     /* Settings list and its pages (Vibe Mode style). Action ids are per scene. */
     uint16_t settings_scene, settings_wifi, settings_disp, settings_snd;
     uint16_t settings_act_done, settings_act_wifi, settings_act_disp, settings_act_snd, settings_act_about;

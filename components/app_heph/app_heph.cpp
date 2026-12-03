@@ -16,9 +16,9 @@ static const char* TAG = "app_heph";
 
 namespace {
 struct Screen { uint16_t scene, canvas; void (*draw)(); uint32_t (*key)(); };
-Screen screens[10];
-enum Kind { K_USAGE, K_WX, K_RAIN, K_CARD, K_NOTES };
-Kind kinds[10];
+Screen screens[14];
+enum Kind { K_USAGE, K_WX, K_RAIN, K_CARD, K_NOTES, K_TITANIUM, K_DIVE, K_TIMER };
+Kind kinds[14];
 int nScreens = 0, shown = -1;
 uint32_t lastKey = 0xFFFFFFFFu;
 esp_gsp_handle_t ui = nullptr;
@@ -33,7 +33,7 @@ char* pendingCards = nullptr;     // cards JSON, same hand-off
 bool pendingCardsNew = false;
 uint16_t cardScene = 0xFFFF, otherScene = 0xFFFF;   // card screen; the last other screen (to go back to after an alert)
 uint32_t cardsAskedMs = 0;
-bool pressed = false; int32_t pressX = 0, pressY = 0;
+bool pressed = false, dragging = false; int32_t pressX = 0, pressY = 0;
 
 void draw_cb(const esp_gsp_canvas_surface_t* s, void* ctx) {
   (void)ctx;
@@ -102,13 +102,16 @@ extern "C" esp_err_t app_heph_start(esp_gsp_handle_t h, const app_heph_ids_t* id
   add(ids->wxsun_scene, ids->wxsun_canvas, heph::draw_wx_sun, heph::wx_key, K_WX);
   add(ids->card_scene, ids->card_canvas, heph::draw_card, heph::card_key, K_CARD);
   add(ids->notes_scene, ids->notes_canvas, heph::draw_notes, heph::notes_key, K_NOTES);
+  add(ids->titanium_scene, ids->titanium_canvas, heph::draw_titanium, heph::watch_key, K_TITANIUM);
+  add(ids->dive_scene, ids->dive_canvas, heph::draw_dive, heph::watch_key, K_DIVE);
+  add(ids->cockpit_scene, ids->cockpit_canvas, heph::draw_timer, heph::timer_key, K_TIMER);
   cardScene = ids->card_scene;
   app_voice_set_cards_handler([](const char* json, void*) {
     if (!json || !pendingCards) return;
     portENTER_CRITICAL(&lock); strlcpy(pendingCards, json, CARDS_MAX); pendingCardsNew = true; portEXIT_CRITICAL(&lock);
   }, nullptr);
   app_voice_set_rain_handler([](const uint8_t* d, size_t n, void*) { heph::rain_in(d, n); }, nullptr);
-  esp_gsp_timer_create(ui, 250, tick, nullptr);
+  esp_gsp_timer_create(ui, 100, tick, nullptr);   // the watch faces step six times a second
   ESP_LOGI(TAG, "%d screens ready", nScreens);
   return ESP_OK;
 }
@@ -138,14 +141,24 @@ extern "C" void app_heph_set_weather(const char* json) {
   portEXIT_CRITICAL(&lock);
 }
 
-extern "C" bool app_heph_weather_visible(void) { return shown >= 0 && kinds[shown] != K_USAGE; }
+extern "C" bool app_heph_weather_visible(void) { return shown >= 0 && (kinds[shown] == K_WX || kinds[shown] == K_RAIN); }
 
-// Taps only (a sideways drag is the scene swipe), on the card screen.
+// Taps (a sideways drag is the scene swipe); on the cockpit timer a press on the ring drags the countdown instead.
 extern "C" bool app_heph_input(int32_t x, int32_t y, bool down) {
-  if (shown < 0 || kinds[shown] != K_CARD) { pressed = false; return false; }
-  if (down) { if (!pressed) { pressed = true; pressX = x; pressY = y; } return false; }
+  const Kind k = shown >= 0 ? kinds[shown] : K_USAGE;
+  if (shown < 0 || (k != K_CARD && k != K_TITANIUM && k != K_DIVE && k != K_TIMER)) { pressed = dragging = false; return false; }
+  const float dx = x / heph::K, dy = y / heph::K;
+  if (down) {
+    if (!pressed) { pressed = true; pressX = x; pressY = y; dragging = k == K_TIMER && heph::timer_drag_begin(dx, dy); }
+    else if (dragging) heph::timer_drag(dx, dy);
+    if (dragging) redraw(false);
+    return dragging;
+  }
   if (!pressed) return false;
   pressed = false;
+  if (dragging) { dragging = false; heph::timer_drag_end(false); redraw(false); return true; }
   if (abs(x - pressX) > 18 || abs(y - pressY) > 18) return false;
-  return heph::card_tap(x / heph::K, y / heph::K);
+  bool used = k == K_CARD ? heph::card_tap(dx, dy) : k == K_TITANIUM ? heph::titanium_tap(dx, dy) : k == K_DIVE ? heph::dive_tap(dx, dy) : heph::timer_tap(dx, dy);
+  if (used) redraw(false);
+  return used;
 }

@@ -94,5 +94,29 @@ parts += [atlas_ascii("fa_xl", AV, px(30), 2), atlas_ascii("fa_lg", AV, px(22), 
           atlas_ascii("fa_md", AV, px(16), 2), atlas_ascii("fa_sm", AV, px(12), 2)]
 parts += [sprite_img("spr_claude", logo_alpha(os.path.join(TOOLS, "logos", "claude_spark.png"), px(44))),
           sprite_img("spr_grokbot", logo_alpha(os.path.join(TOOLS, "logos", "grokbot_icon.png"), px(62), from_luma=True))]
+# ---- watch dials, re-rendered from the same 4x masters at 480 instead of 360 ----
+import importlib.util  # noqa: E402
+CHARLIE = os.path.expanduser("~/dev/sphere-185/tools")      # the dive dial lives in Charlie's tools
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
+def face_i8(name, img):
+    q = img.convert("RGB").quantize(256, method=Image.Quantize.MAXCOVERAGE, dither=Image.Dither.NONE)
+    pal = q.getpalette()[:768]; pal += [0] * (768 - len(pal))
+    p565 = [rgb565(pal[i * 3], pal[i * 3 + 1], pal[i * 3 + 2]) for i in range(256)]
+    return c_bytes(f"{name}_pal", p565, "uint16_t") + "\n" + c_bytes(f"{name}_idx", list(q.tobytes()))
+def rgb565(r, g, b): return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+_resize = Image.Image.resize
+def at480(fn):   # the renderers end with resize((360, 360)) from a 1440 px master: make that 480
+    def big(self, size, *a, **k): return _resize(self, (480, 480) if tuple(size) == (360, 360) else size, *a, **k)
+    Image.Image.resize = big
+    try: return fn()
+    finally: Image.Image.resize = _resize
+ti = load("heph_render_titanium", os.path.join(TOOLS, "render_titanium.py"))
+parts.append(face_i8("face_ti", at480(ti.dial)))
+dv = load("charlie_render_watch_dial", os.path.join(CHARLIE, "render_watch_dial.py"))
+parts.append(face_i8("face_dive", at480(dv.render_ref)))
+DIN = "/System/Library/Fonts/Supplemental/DIN Alternate Bold.ttf"
+parts.append(atlas("font_date", DIN, px(15)))
+
 open(OUT, "w").write("\n".join(parts) + "\n")
 print("wrote", os.path.relpath(OUT), os.path.getsize(OUT) // 1024, "KB source")
