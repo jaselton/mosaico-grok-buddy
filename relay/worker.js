@@ -9,6 +9,8 @@
 //   POST /team-usage helper (USAGE_TOKEN) -> relay: team usage numbers read on the owner's Mac
 //   POST /claude-usage helper (USAGE_TOKEN) -> relay: Claude plan usage percentages
 //   GET  /summary  device: one small JSON for the usage screen (voice, bot tasks, team)
+//   POST /card     sender (CARD_TOKEN or BOT_TOKEN): show a card (cards.js); GET /card-answer?id= reads the pick
+//   GET  /cards    device: recent cards and the notification log; POST /card-answer device: a choice was tapped
 //   GET  /rain     device: rain radar frames, binary (rain.js)
 //   GET  /weather  device: current conditions, next 12 hours, next 3 days (weather.js)
 //   GET  /calendar device: the next week of events from CAL_ICS_URLS (calendar.js)
@@ -26,6 +28,7 @@ import { dailyLimitSeconds, handleVoice } from "./voice.js";
 import { teamUsage } from "./usage.js";
 import { weatherSummary } from "./weather.js";
 import { rainRadar } from "./rain.js";
+import { cardStore, cleanCard, deliverAnswer } from "./cards.js";
 import { calendarSummary } from "./calendar.js";
 import { airLabels, home } from "./air.js";
 import { placeOf } from "./voice.js";
@@ -237,6 +240,34 @@ export default {
       return json(await stub.summary(limitMin, rate));
     }
 
+    if (url.pathname === "/card" && req.method === "POST") {
+      const isCard = env.CARD_TOKEN && safeEqual(token, env.CARD_TOKEN);
+      if (!isCard && !isBot) return json({ ok: false, error: "unauthorized" }, 401);
+      let body;
+      try { body = await readJson(req); } catch { return json({ ok: false, error: "bad json" }, 400); }
+      const c = cleanCard(body, req.headers.get("x-card-from") || (isBot ? "Grok Bot" : "Cards"));
+      if (c.error) return json({ ok: false, error: c.error }, 400);
+      return json({ ok: true, id: await stub.addCard(c.card, c.callback) });
+    }
+    if (url.pathname === "/card-answer" && req.method === "GET") {
+      const isCard = env.CARD_TOKEN && safeEqual(token, env.CARD_TOKEN);
+      if (!isCard && !isBot) return json({ ok: false, error: "unauthorized" }, 401);
+      return json(await stub.cardAnswer(String(url.searchParams.get("id") || "")));
+    }
+    if (url.pathname === "/card-answer" && req.method === "POST") {
+      if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
+      let body;
+      try { body = await readJson(req); } catch { return json({ ok: false, error: "bad json" }, 400); }
+      const id = String(body.id || ""), pick = Number(body.pick);
+      const r = await stub.answerCard(id, pick);
+      if (r.ok && r.callback) ctx.waitUntil(deliverAnswer(r.callback, id, pick, r.label));
+      return json({ ok: r.ok, ...(r.error ? { error: r.error } : {}) }, r.ok ? 200 : 400);
+    }
+    if (url.pathname === "/cards" && req.method === "GET") {
+      if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
+      return json(await stub.cardFeed());
+    }
+
     if (url.pathname === "/rain" && req.method === "GET") {
       if (!isDevice) return json({ ok: false, error: "unauthorized" }, 401);
       try {
@@ -298,6 +329,7 @@ export class Relay extends DurableObject {
       seq INTEGER PRIMARY KEY AUTOINCREMENT, request_id TEXT, text TEXT, status TEXT,
       created INTEGER NOT NULL, delivered INTEGER NOT NULL DEFAULT 0)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT NOT NULL, at INTEGER NOT NULL)`);
+    this.initCards();
   }
 
   admitLook(perDay) {
@@ -387,6 +419,7 @@ export class Relay extends DurableObject {
     if (this.countSince("results", now - 3600_000) >= perHour) return { ok: false, error: "hourly result limit" };
     this.sql.exec("INSERT INTO results (request_id, text, status, created) VALUES (?, ?, ?, ?)",
       requestId, text, status, now);
+    if (status !== "working") this.addNote(0, "Grok Bot", text);
     return { ok: true };
   }
 
@@ -418,3 +451,5 @@ export class Relay extends DurableObject {
     return { ok: true, results: rows.map(r => ({ request_id: r.request_id, text: r.text, status: r.status })) };
   }
 }
+
+Object.assign(Relay.prototype, cardStore);

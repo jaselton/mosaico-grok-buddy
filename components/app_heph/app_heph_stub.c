@@ -9,3 +9,4 @@ void app_heph_set_summary(const char *json) { (void)json; }
 bool app_heph_usage_visible(void) { return false; }
 void app_heph_set_weather(const char *json) { (void)json; }
 bool app_heph_weather_visible(void) { return false; }
+bool app_heph_input(int32_t x, int32_t y, bool pressed) { (void)x; (void)y; (void)pressed; return false; }

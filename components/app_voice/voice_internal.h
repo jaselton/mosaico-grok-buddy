@@ -90,6 +90,10 @@ void voice_bot_request_weather(void);
 typedef void (*voice_rain_cb_t)(const uint8_t *data, size_t len, void *ctx);
 void voice_bot_set_rain_cb(voice_rain_cb_t cb, void *ctx);
 void voice_bot_request_rain(void);
+/* Cards (relay GET /cards, JSON) and a tapped choice (POST /card-answer). */
+void voice_bot_set_cards_cb(voice_summary_cb_t cb, void *ctx);
+void voice_bot_request_cards(void);
+void voice_bot_answer_card(const char *id, int pick);
 void voice_bot_set_calendar_cb(voice_summary_cb_t cb, void *ctx);
 void voice_bot_request_calendar(void);
 /** Nearby traffic for the radar (ADS-B feed + relay POST /air); cb gets {"p":[...],"r":{...}} or NULL. */

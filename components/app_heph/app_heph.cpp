@@ -4,6 +4,7 @@
 #include "app_heph.h"
 
 #include <atomic>
+#include <cstdlib>
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -15,9 +16,9 @@ static const char* TAG = "app_heph";
 
 namespace {
 struct Screen { uint16_t scene, canvas; void (*draw)(); uint32_t (*key)(); };
-Screen screens[8];
-enum Kind { K_USAGE, K_WX, K_RAIN };
-Kind kinds[8];
+Screen screens[10];
+enum Kind { K_USAGE, K_WX, K_RAIN, K_CARD, K_NOTES };
+Kind kinds[10];
 int nScreens = 0, shown = -1;
 uint32_t lastKey = 0xFFFFFFFFu;
 esp_gsp_handle_t ui = nullptr;
@@ -27,6 +28,12 @@ bool pendingNew = false;
 char* pendingWx = nullptr;        // weather JSON, same hand-off
 bool pendingWxNew = false;
 constexpr size_t WX_MAX = 4096;
+constexpr size_t CARDS_MAX = 8192;
+char* pendingCards = nullptr;     // cards JSON, same hand-off
+bool pendingCardsNew = false;
+uint16_t cardScene = 0xFFFF, otherScene = 0xFFFF;   // card screen; the last other screen (to go back to after an alert)
+uint32_t cardsAskedMs = 0;
+bool pressed = false; int32_t pressX = 0, pressY = 0;
 
 void draw_cb(const esp_gsp_canvas_surface_t* s, void* ctx) {
   (void)ctx;
@@ -60,6 +67,18 @@ void tick(esp_gsp_handle_t, void*) {
   portEXIT_CRITICAL(&lock);
   if (fresh) heph::set_weather(wx);
   if (heph::rain_poll(shown >= 0 && kinds[shown] == K_RAIN)) app_voice_request_rain();
+  static char cj[CARDS_MAX];
+  fresh = false;
+  portENTER_CRITICAL(&lock);
+  if (pendingCardsNew && pendingCards) { strlcpy(cj, pendingCards, sizeof cj); pendingCardsNew = false; fresh = true; }
+  portEXIT_CRITICAL(&lock);
+  if (fresh) heph::set_cards(cj);
+  { char id[25]; int pick; if (heph::take_pick(id, sizeof id, &pick)) { app_voice_answer_card(id, pick); cardsAskedMs = 0; } }
+  const bool onCards = shown >= 0 && (kinds[shown] == K_CARD || kinds[shown] == K_NOTES);
+  const uint32_t now = heph::millis();
+  if (!cardsAskedMs || now - cardsAskedMs > (onCards ? 8000u : 20000u)) { cardsAskedMs = now ? now : 1; app_voice_request_cards(); }
+  if (heph::card_takeover() && cardScene != 0xFFFF && !(shown >= 0 && kinds[shown] == K_CARD)) esp_gsp_goto_scene(ui, cardScene, ESP_GSP_CROSS_FADE);
+  if (heph::card_release() && shown >= 0 && kinds[shown] == K_CARD && otherScene != 0xFFFF) esp_gsp_goto_scene(ui, otherScene, ESP_GSP_CROSS_FADE);
   redraw(false);
 }
 }  // namespace
@@ -71,7 +90,8 @@ extern "C" esp_err_t app_heph_start(esp_gsp_handle_t h, const app_heph_ids_t* id
   heph::fb = (uint16_t*)heap_caps_malloc(heph::PW * heph::PW * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
   pending = (char*)heap_caps_calloc(1, 1280, MALLOC_CAP_SPIRAM);
   pendingWx = (char*)heap_caps_calloc(1, WX_MAX, MALLOC_CAP_SPIRAM);
-  if (!heph::fb || !pending || !pendingWx) return ESP_ERR_NO_MEM;
+  pendingCards = (char*)heap_caps_calloc(1, CARDS_MAX, MALLOC_CAP_SPIRAM);
+  if (!heph::fb || !pending || !pendingWx || !pendingCards) return ESP_ERR_NO_MEM;
   heph::fill(0);
   auto add = [](uint16_t scene, uint16_t canvas, void (*draw)(), uint32_t (*key)(), Kind k) { kinds[nScreens] = k; screens[nScreens++] = {scene, canvas, draw, key}; };
   add(ids->claude_scene, ids->claude_canvas, heph::draw_claude, heph::usage_key, K_USAGE);
@@ -80,6 +100,13 @@ extern "C" esp_err_t app_heph_start(esp_gsp_handle_t h, const app_heph_ids_t* id
   add(ids->wxdays_scene, ids->wxdays_canvas, heph::draw_wx_days, heph::wx_key, K_WX);
   add(ids->wxrain_scene, ids->wxrain_canvas, heph::draw_wx_rain, heph::rain_key, K_RAIN);
   add(ids->wxsun_scene, ids->wxsun_canvas, heph::draw_wx_sun, heph::wx_key, K_WX);
+  add(ids->card_scene, ids->card_canvas, heph::draw_card, heph::card_key, K_CARD);
+  add(ids->notes_scene, ids->notes_canvas, heph::draw_notes, heph::notes_key, K_NOTES);
+  cardScene = ids->card_scene;
+  app_voice_set_cards_handler([](const char* json, void*) {
+    if (!json || !pendingCards) return;
+    portENTER_CRITICAL(&lock); strlcpy(pendingCards, json, CARDS_MAX); pendingCardsNew = true; portEXIT_CRITICAL(&lock);
+  }, nullptr);
   app_voice_set_rain_handler([](const uint8_t* d, size_t n, void*) { heph::rain_in(d, n); }, nullptr);
   esp_gsp_timer_create(ui, 250, tick, nullptr);
   ESP_LOGI(TAG, "%d screens ready", nScreens);
@@ -87,6 +114,7 @@ extern "C" esp_err_t app_heph_start(esp_gsp_handle_t h, const app_heph_ids_t* id
 }
 
 extern "C" void app_heph_scene_changed(uint16_t scene_id) {
+  if (scene_id != cardScene) { otherScene = scene_id; heph::card_leave(); }
   shown = -1;
   for (int i = 0; i < nScreens; i++) if (screens[i].scene == scene_id) shown = i;
   if (shown < 0) return;
@@ -111,3 +139,13 @@ extern "C" void app_heph_set_weather(const char* json) {
 }
 
 extern "C" bool app_heph_weather_visible(void) { return shown >= 0 && kinds[shown] != K_USAGE; }
+
+// Taps only (a sideways drag is the scene swipe), on the card screen.
+extern "C" bool app_heph_input(int32_t x, int32_t y, bool down) {
+  if (shown < 0 || kinds[shown] != K_CARD) { pressed = false; return false; }
+  if (down) { if (!pressed) { pressed = true; pressX = x; pressY = y; } return false; }
+  if (!pressed) return false;
+  pressed = false;
+  if (abs(x - pressX) > 18 || abs(y - pressY) > 18) return false;
+  return heph::card_tap(x / heph::K, y / heph::K);
+}

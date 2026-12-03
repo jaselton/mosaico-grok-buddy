@@ -50,6 +50,10 @@ void app_voice_request_weather(void);
 typedef void (*app_voice_rain_cb_t)(const uint8_t *data, size_t len, void *ctx);
 void app_voice_set_rain_handler(app_voice_rain_cb_t cb, void *ctx);
 void app_voice_request_rain(void);
+/** Cards from the relay (GET /cards), same contract as the summary; a tapped choice goes back with answer_card. */
+void app_voice_set_cards_handler(app_voice_summary_cb_t cb, void *ctx);
+void app_voice_request_cards(void);
+void app_voice_answer_card(const char *id, int pick);
 
 /** Calendar from the relay (GET /calendar), same contract as the summary. */
 void app_voice_set_calendar_handler(app_voice_summary_cb_t cb, void *ctx);

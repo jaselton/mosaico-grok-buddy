@@ -16,6 +16,7 @@
  * pushers, and a tap on the city ring makes that city home.
  */
 #include "app_clock.h"
+#include "app_heph.h"
 
 #include <math.h>
 #include <stdatomic.h>
@@ -558,6 +559,9 @@ static bool on_input(esp_gsp_handle_t ui, int32_t x, int32_t y, bool pressed, vo
     }
     if (radar_face_active()) {
         return radar_face_input(x, y, pressed);
+    }
+    if (app_heph_input(x, y, pressed)) {
+        return true;
     }
     if (c.current_scene != c.scene) {
         return false;

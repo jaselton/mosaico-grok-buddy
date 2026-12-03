@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 /* Hephaestion-style screens, ported from the Grok sphere: full-screen canvases drawn in the sphere's look
- * (Claude and Grok usage; weather: next 24 hours, ten days, rain radar, sun and air). Each screen is a scene holding one 480 x 480 canvas image. */
+ * (Claude and Grok usage; weather: next 24 hours, ten days, rain radar, sun and air;
+ * cards from senders such as the Grok Bot, and the notification log). Each screen is a scene holding one 480 x 480 canvas image. */
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -17,6 +18,7 @@ typedef struct {
     uint16_t grok_scene, grok_canvas;
     uint16_t wx24_scene, wx24_canvas, wxdays_scene, wxdays_canvas;
     uint16_t wxrain_scene, wxrain_canvas, wxsun_scene, wxsun_canvas;
+    uint16_t card_scene, card_canvas, notes_scene, notes_canvas;
 } app_heph_ids_t;
 
 /** True when this build has the screens (tools/make_heph_assets.py was run before building). */
@@ -31,6 +33,8 @@ bool app_heph_usage_visible(void);
 void app_heph_set_weather(const char *json);
 /** A weather page is showing: keep the weather fresh. */
 bool app_heph_weather_visible(void);
+/** Touch while one of these screens shows (screen pixels); true = consumed. */
+bool app_heph_input(int32_t x, int32_t y, bool pressed);
 
 #ifdef __cplusplus
 }

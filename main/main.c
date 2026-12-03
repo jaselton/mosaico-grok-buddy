@@ -160,7 +160,9 @@ static void button_tick(esp_gsp_handle_t ui, void *ctx)
                                    s_ids.forecast_scene, s_ids.wx24_scene, s_ids.wxdays_scene, s_ids.wxrain_scene, s_ids.wxsun_scene,
                                    s_ids.radar_scene, s_ids.timer_scene, s_ids.workout_scene,
                                    app_heph_available() ? s_ids.claude_scene : s_ids.usage_scene,
-                                   app_heph_available() ? s_ids.grok_scene : s_ids.usage_scene };
+                                   app_heph_available() ? s_ids.grok_scene : s_ids.usage_scene,
+                                   app_heph_available() ? s_ids.card_scene : s_ids.usage_scene,
+                                   app_heph_available() ? s_ids.notes_scene : s_ids.usage_scene };
         const int n = (int)(sizeof(order) / sizeof(order[0]));
         int i = 0;
         while (i < n && order[i] != s_scene) {
@@ -518,6 +520,8 @@ void app_main(void)
         .wxdays_scene = ids.wxdays_scene, .wxdays_canvas = ids.wxdays_canvas,
         .wxrain_scene = ids.wxrain_scene, .wxrain_canvas = ids.wxrain_canvas,
         .wxsun_scene = ids.wxsun_scene, .wxsun_canvas = ids.wxsun_canvas,
+        .card_scene = ids.card_scene, .card_canvas = ids.card_canvas,
+        .notes_scene = ids.notes_scene, .notes_canvas = ids.notes_canvas,
     };
     if (app_heph_start(application.ui, &heph_ids) != ESP_OK) {
         ESP_LOGW(TAG, "Hephaestion screens not in this build");

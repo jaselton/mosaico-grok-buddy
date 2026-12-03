@@ -1,7 +1,7 @@
 # Hephaestion-style screens. heph_assets.h (system-font glyphs, product marks) is generated locally by
 # tools/make_heph_assets.py and not versioned; without it the stub is built and the screens are left out.
 if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/heph_assets.h")
-    set(HEPH_SRCS "app_heph.cpp" "heph_draw.cpp" "heph_usage.cpp" "heph_weather.cpp")
+    set(HEPH_SRCS "app_heph.cpp" "heph_draw.cpp" "heph_usage.cpp" "heph_weather.cpp" "heph_cards.cpp")
 else()
     message(WARNING "app_heph: heph_assets.h missing (run tools/make_heph_assets.py); building without these screens")
     set(HEPH_SRCS "app_heph_stub.c")

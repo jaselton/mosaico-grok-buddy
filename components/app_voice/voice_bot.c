@@ -52,7 +52,10 @@ static struct {
     volatile bool calendar_wanted;
     voice_summary_cb_t calendar_cb;
     void *calendar_ctx;
-    volatile bool weather_wanted, rain_wanted;
+    volatile bool weather_wanted, rain_wanted, cards_wanted, answer_pending;
+    voice_summary_cb_t cards_cb;
+    void *cards_ctx;
+    char answer_body[96];
     voice_rain_cb_t rain_cb;
     void *rain_ctx;
     voice_summary_cb_t weather_cb;
@@ -245,6 +248,26 @@ static void fetch_weather(void)
     const int status = request(HTTP_METHOD_GET, "/weather", NULL);
     if (b.weather_cb) {
         b.weather_cb(status == 200 ? b.resp : NULL, b.weather_ctx);
+    }
+}
+
+static void fetch_cards(void)
+{
+    b.cards_wanted = false;
+    const int status = request(HTTP_METHOD_GET, "/cards", NULL);
+    if (b.cards_cb) {
+        b.cards_cb(status == 200 ? b.resp : NULL, b.cards_ctx);
+    }
+}
+
+static void post_answer(void)
+{
+    char body[sizeof(b.answer_body)];
+    strlcpy(body, b.answer_body, sizeof(body));
+    b.answer_pending = false;
+    const int status = request(HTTP_METHOD_POST, "/card-answer", body);
+    if (status != 200) {
+        ESP_LOGW(TAG, "/card-answer HTTP %d", status);
     }
 }
 
@@ -557,6 +580,12 @@ static void bot_task(void *arg)
         if (b.weather_wanted && voice_wifi_wait_connected(0)) {
             fetch_weather();
         }
+        if (b.answer_pending && voice_wifi_wait_connected(0)) {
+            post_answer();
+        }
+        if (b.cards_wanted && voice_wifi_wait_connected(0)) {
+            fetch_cards();
+        }
         if (b.rain_wanted && voice_wifi_wait_connected(0)) {
             fetch_rain();
         }
@@ -675,6 +704,23 @@ void voice_bot_request_calendar(void)
 void voice_bot_request_weather(void)
 {
     b.weather_wanted = true;
+}
+
+void voice_bot_set_cards_cb(voice_summary_cb_t cb, void *ctx)
+{
+    b.cards_ctx = ctx;
+    b.cards_cb = cb;
+}
+
+void voice_bot_request_cards(void)
+{
+    b.cards_wanted = true;
+}
+
+void voice_bot_answer_card(const char *id, int pick)
+{
+    snprintf(b.answer_body, sizeof(b.answer_body), "{\"id\":\"%.40s\",\"pick\":%d}", id ? id : "", pick);
+    b.answer_pending = true;
 }
 
 void voice_bot_set_rain_cb(voice_rain_cb_t cb, void *ctx)

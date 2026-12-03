@@ -17,4 +17,15 @@ uint32_t rain_key();
 void set_weather(const char* json);
 void rain_in(const uint8_t* data, size_t len);
 bool rain_poll(bool visible);   // true = ask the relay for frames now
+void draw_card();
+void draw_notes();
+uint32_t card_key();
+uint32_t notes_key();
+void set_cards(const char* json);
+bool card_takeover();          // a new alerting card: bring the card screen up (once)
+bool card_release();           // the alert was dismissed or timed out: go back (once)
+bool card_alert();
+void card_leave();             // the card screen was left while alerting
+bool card_tap(float x, float y);
+bool take_pick(char* id, size_t n, int* pick);
 }  // namespace heph

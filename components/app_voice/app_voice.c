@@ -1807,6 +1807,21 @@ void app_voice_request_rain(void)
     voice_bot_request_rain();
 }
 
+void app_voice_set_cards_handler(app_voice_summary_cb_t cb, void *ctx)
+{
+    voice_bot_set_cards_cb(cb, ctx);
+}
+
+void app_voice_request_cards(void)
+{
+    voice_bot_request_cards();
+}
+
+void app_voice_answer_card(const char *id, int pick)
+{
+    voice_bot_answer_card(id, pick);
+}
+
 void app_voice_set_air_handler(app_voice_summary_cb_t cb, void *ctx)
 {
     voice_bot_set_air_cb(cb, ctx);
