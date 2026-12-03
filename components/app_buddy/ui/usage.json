@@ -5,7 +5,7 @@
   "screen_bg": "#000000",
   "font": "fonts/DejaVuSans-Bold.ttf",
   "default_font_size": 18,
-  "swipe": true,
+  "swipe": false,
   "objects": [
     {
       "type": "image",

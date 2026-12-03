@@ -4,6 +4,7 @@
 #include "app_buddy.h"
 #include "app_alarm.h"
 #include "app_clock.h"
+#include "app_heph.h"
 #include "app_motion.h"
 #include "app_voice.h"
 #include "app_workout.h"
@@ -90,6 +91,7 @@ static void on_scene(uint16_t scene_id, void *ctx)
     (void)ctx;
     s_scene = scene_id;
     app_clock_scene_changed(scene_id);
+    app_heph_scene_changed(scene_id);
     settings_scene_changed(scene_id);
 }
 
@@ -129,7 +131,7 @@ static void on_show_screen(app_voice_screen_t scr, void *ctx)
     case APP_VOICE_SCREEN_FORECAST: scene = s_ids.forecast_scene; break;
     case APP_VOICE_SCREEN_CALENDAR: scene = s_ids.cal_scene; break;
     case APP_VOICE_SCREEN_RADAR: scene = s_ids.radar_scene; break;
-    case APP_VOICE_SCREEN_USAGE: scene = s_ids.usage_scene; break;
+    case APP_VOICE_SCREEN_USAGE: scene = app_heph_available() ? s_ids.grok_scene : s_ids.usage_scene; break;
     case APP_VOICE_SCREEN_TIMER:
     default: scene = s_ids.timer_scene; break;
     }
@@ -155,7 +157,9 @@ static void button_tick(esp_gsp_handle_t ui, void *ctx)
     (void)ctx;
     if (atomic_exchange(&s_btn_next, 0) && !settings_close()) {
         const uint16_t order[] = { s_ids.buddy_scene, s_ids.clock_scene, s_ids.cal_scene, s_ids.weather_scene,
-                                   s_ids.forecast_scene, s_ids.radar_scene, s_ids.timer_scene, s_ids.workout_scene, s_ids.usage_scene };
+                                   s_ids.forecast_scene, s_ids.radar_scene, s_ids.timer_scene, s_ids.workout_scene,
+                                   app_heph_available() ? s_ids.claude_scene : s_ids.usage_scene,
+                                   app_heph_available() ? s_ids.grok_scene : s_ids.usage_scene };
         const int n = (int)(sizeof(order) / sizeof(order[0]));
         int i = 0;
         while (i < n && order[i] != s_scene) {
@@ -506,6 +510,13 @@ void app_main(void)
     clock_ids.cal_upd = ids.cal_upd;
     memcpy(clock_ids.cal_rt, ids.cal_rt, sizeof(ids.cal_rt));
     memcpy(clock_ids.cal_rn, ids.cal_rn, sizeof(ids.cal_rn));
+    const app_heph_ids_t heph_ids = {
+        .claude_scene = ids.claude_scene, .claude_canvas = ids.claude_canvas,
+        .grok_scene = ids.grok_scene, .grok_canvas = ids.grok_canvas,
+    };
+    if (app_heph_start(application.ui, &heph_ids) != ESP_OK) {
+        ESP_LOGW(TAG, "Hephaestion screens not in this build");
+    }
     if (app_clock_start(application.ui, &clock_ids) == ESP_OK) {
         app_buddy_set_scene_handler(application.controller, on_scene, NULL);
         app_buddy_set_call_handler(application.controller, on_call, NULL);

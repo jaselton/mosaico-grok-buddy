@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Bake the type and marks for the Hephaestion-style screens (components/app_heph) at this board's 480 px.
+
+The screens are laid out in the sphere's 360 px design space and drawn here at 480/360 scale, so every font and
+sprite is rendered at 4/3 of the sphere's size from the same sources. The output header is NOT versioned: it holds
+glyphs from macOS system fonts and two product marks taken from apps installed on this Mac, which are not ours to
+redistribute. Without it the build leaves these screens out (see components/app_heph/CMakeLists.txt).
+
+Usage: make_heph_assets.py [HEPH_TOOLS_DIR]   (default ~/dev/heph-sphere/tools)
+"""
+import os, sys
+HERE = os.path.dirname(os.path.abspath(__file__))
+TOOLS = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/dev/heph-sphere/tools")
+from PIL import Image, ImageFont  # noqa: E402
+
+# ---- helpers copied from the sphere's tools/make_face_assets.py (importing it would rebake the sphere's header)
+def c_bytes(name, data, ctype="uint8_t"):
+    out = [f"static const {ctype} {name}[{len(data)}] = {{"]
+    for i in range(0, len(data), 32): out.append("  " + ",".join(str(v) for v in data[i:i + 32]) + ",")
+    out.append("};")
+    return "\n".join(out)
+
+GLYPHS = "0123456789:.-"
+
+def atlas(name, path, px, index=0):
+    f = ImageFont.truetype(path, px, index=index)
+    top = min(f.getbbox(c)[1] for c in "0123456789"); bot = max(f.getbbox(c)[3] for c in "0123456789")
+    h = bot - top; parts, meta, off = [], [], 0
+    for ch in GLYPHS:
+        w = max(1, int(round(f.getlength(ch))))
+        im = Image.new("L", (w, h), 0)
+        from PIL import ImageDraw
+        ImageDraw.Draw(im).text((0, -top), ch, font=f, fill=255)
+        parts += list(im.tobytes()); meta.append((off, w)); off += w * h
+    s = c_bytes(f"{name}_a8", parts) + "\n"
+    s += f"static const FaceGlyph {name}_g[{len(GLYPHS)}] = {{" + ",".join(f"{{{o},{w}}}" for o, w in meta) + "};\n"
+    s += f"static const FaceFont {name} = {{ {name}_a8, {name}_g, {h} }};"
+    return s
+
+ASCII = "".join(chr(c) for c in range(32, 127))
+
+def atlas_ascii(name, path, px, index=0):
+    from PIL import ImageDraw
+    f = ImageFont.truetype(path, px, index=index)
+    top = min(f.getbbox(c)[1] for c in ASCII if c != " "); bot = max(f.getbbox(c)[3] for c in ASCII if c != " ")
+    h = bot - top; parts, meta, off = [], [], 0
+    for ch in ASCII + "\u00b7\u2192":                   # extras: index 95 = middle dot (C "\\x7f"), 96 = right arrow ("\\x80")
+        if ch == "\u2192":                                  # Avenir has no arrow: draw one at x-height
+            w = int(round(px * 0.85)); im = Image.new("L", (w * 4, h * 4), 0); dd = ImageDraw.Draw(im)
+            yc = (f.getbbox("x")[1] + f.getbbox("x")[3]) / 2 - top; t = max(1.0, px / 11)
+            dd.line([(w * 0.08 * 4, yc * 4), (w * 0.80 * 4, yc * 4)], fill=255, width=int(t * 4))
+            dd.polygon([(w * 0.92 * 4, yc * 4), (w * 0.58 * 4, (yc - px * 0.22) * 4), (w * 0.58 * 4, (yc + px * 0.22) * 4)], fill=255)
+            im = im.resize((w, h), Image.LANCZOS)
+        else:
+            w = max(1, int(round(f.getlength(ch))))
+            im = Image.new("L", (w, h), 0); ImageDraw.Draw(im).text((0, -top), ch, font=f, fill=255)
+        parts += list(im.tobytes()); meta.append((off, w)); off += w * h
+    s = c_bytes(f"{name}_a8", parts) + "\n"
+    s += f"static const FaceGlyph {name}_g[{len(ASCII) + 2}] = {{" + ",".join(f"{{{o},{w}}}" for o, w in meta) + "};\n"
+    s += f"static const FaceFont {name} = {{ {name}_a8, {name}_g, {h} }};   // ASCII 32..126"
+    return s
+
+def logo_alpha(path, size, from_luma=False):
+    im = Image.open(path).convert("RGBA")
+    a = im.convert("L").point(lambda v: 0 if v < 70 else min(255, int((v - 70) * 255 / 150))) if from_luma else im.getchannel("A")
+    if from_luma:                                        # the icon is a rounded square; keep a clean circle from its centre
+        from PIL import ImageDraw
+        S4 = 4; w = a.size[0]; mk = Image.new("L", (w * S4, w * S4), 0)                 # round badge: the face inside a circle
+        ImageDraw.Draw(mk).ellipse((w * S4 * 0.10, w * S4 * 0.10, w * S4 * 0.90, w * S4 * 0.90), fill=255); mk = mk.resize(a.size, Image.LANCZOS)
+        a = Image.composite(a, Image.new("L", a.size, 0), mk)
+    bb = a.getbbox(); a = a.crop(bb)
+    k = size / max(a.size); return a.resize((max(1, round(a.size[0] * k)), max(1, round(a.size[1] * k))), Image.LANCZOS)
+
+def sprite_img(name, im):
+    return c_bytes(f"{name}_a8", list(im.tobytes())) + f"\nstatic const FaceSprite {name} = {{ {name}_a8, {im.width}, {im.height} }};"
+
+OUT = os.path.join(HERE, "../components/app_heph/heph_assets.h")
+K = 480 / 360
+def px(v): return max(1, int(round(v * K)))
+
+HELV_N = "/System/Library/Fonts/HelveticaNeue.ttc"; GEORGIA = "/System/Library/Fonts/Supplemental/Georgia.ttf"
+AV = "/System/Library/Fonts/Avenir Next.ttc"
+parts = ["// Generated by tools/make_heph_assets.py: not versioned (system-font glyphs, product marks).",
+         "#pragma once", "#include <stdint.h>",
+         "struct FaceGlyph { uint32_t off; uint16_t w; };",
+         "struct FaceFont { const uint8_t* a8; const FaceGlyph* g; uint16_t h; };",
+         "struct FaceSprite { const uint8_t* a8; uint16_t w, h; };"]
+# 2049-style type: thin large figures, small caps set wide
+parts += [atlas("fb_big", HELV_N, px(62), 12), atlas_ascii("fb_lt", HELV_N, px(22), 7),
+          atlas_ascii("fb_md", HELV_N, px(13), 10), atlas_ascii("fb_sm", HELV_N, px(11), 10)]
+parts += [atlas("fg_big", HELV_N, px(50)), atlas_ascii("fg_xl", HELV_N, px(30)), atlas_ascii("fg_lg", HELV_N, px(20)),
+          atlas_ascii("fg_md", HELV_N, px(15)), atlas_ascii("fg_sm", HELV_N, px(12))]
+parts += [atlas_ascii("fa_xl", AV, px(30), 2), atlas_ascii("fa_lg", AV, px(22), 2),
+          atlas_ascii("fa_md", AV, px(16), 2), atlas_ascii("fa_sm", AV, px(12), 2)]
+parts += [sprite_img("spr_claude", logo_alpha(os.path.join(TOOLS, "logos", "claude_spark.png"), px(44))),
+          sprite_img("spr_grokbot", logo_alpha(os.path.join(TOOLS, "logos", "grokbot_icon.png"), px(62), from_luma=True))]
+open(OUT, "w").write("\n".join(parts) + "\n")
+print("wrote", os.path.relpath(OUT), os.path.getsize(OUT) // 1024, "KB source")

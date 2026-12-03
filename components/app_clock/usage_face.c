@@ -15,6 +15,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "app_heph.h"
 #include "app_voice.h"
 #include "cJSON.h"
 #include "esp_heap_caps.h"
@@ -330,7 +331,7 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
     (void)ctx;
     const int64_t now = esp_timer_get_time();
     const bool visible = f.current == f.id.scene;
-    if (!visible) {
+    if (!visible && !app_heph_usage_visible()) {
         /* Off screen: refresh now and then so the eyes can warn about usage. */
         if (now - f.last_req_us > BACKGROUND_US || !f.last_req_us) {
             f.last_req_us = now;
@@ -354,6 +355,7 @@ static void tick(esp_gsp_handle_t ui, void *ctx)
         return;
     }
     if (local[0]) {
+        app_heph_set_summary(local);
         parse(local);
         f.fetch_failed = false;
         report_note();

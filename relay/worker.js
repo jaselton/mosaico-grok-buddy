@@ -7,6 +7,7 @@
 //   GET  /usage    device: voice minutes used per day and the daily limit
 //   GET  /team-usage device: team spend summary via the Management API (usage.js)
 //   POST /team-usage helper (USAGE_TOKEN) -> relay: team usage numbers read on the owner's Mac
+//   POST /claude-usage helper (USAGE_TOKEN) -> relay: Claude plan usage percentages
 //   GET  /summary  device: one small JSON for the usage screen (voice, bot tasks, team)
 //   GET  /weather  device: current conditions, next 12 hours, next 3 days (weather.js)
 //   GET  /calendar device: the next week of events from CAL_ICS_URLS (calendar.js)
@@ -200,6 +201,17 @@ export default {
       return json(r, r.ok ? 200 : 429);
     }
 
+    if (url.pathname === "/claude-usage" && req.method === "POST") {
+      // Claude plan usage from the owner's Mac (the same feeders as the sphere): percent used and reset time
+      // (epoch s) per window. Each push updates only the fields it carries; the per-model weekly figure (m7)
+      // is dropped after 3 hours without a refresh so an old number is never shown as current.
+      if (!safeEqual(token, env.USAGE_TOKEN)) return json({ ok: false, error: "unauthorized" }, 401);
+      let body;
+      try { body = await readJson(req); } catch { return json({ ok: false, error: "bad json" }, 400); }
+      await stub.setClaude(body);
+      return json({ ok: true });
+    }
+
     if (url.pathname === "/team-usage" && req.method === "POST") {
       if (!safeEqual(token, env.USAGE_TOKEN)) return json({ ok: false, error: "unauthorized" }, 401);
       let body;
@@ -295,6 +307,28 @@ export class Relay extends DurableObject {
       v, Date.now());
   }
 
+  setClaude(b) {
+    const num = (v, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : -1; };
+    const now = Math.round(Date.now() / 1000);
+    const row = this.sql.exec("SELECT v FROM kv WHERE k = 'claude'").toArray()[0];
+    const cu = row ? JSON.parse(row.v) : { h5: -1, h5r: 0, d7: -1, d7r: 0, m7: -1, m7r: 0, m7at: 0, at: 0 };
+    if (b?.h5 != null || b?.d7 != null) {
+      cu.h5 = num(b.h5, 0, 100); cu.h5r = num(b.h5r ?? 0, 0, 4e9); cu.d7 = num(b.d7, 0, 100); cu.d7r = num(b.d7r ?? 0, 0, 4e9); cu.at = now;
+    }
+    if (b?.m7 != null) { cu.m7 = num(b.m7, 0, 100); cu.m7r = num(b.m7r ?? 0, 0, 4e9); cu.m7at = now; }
+    this.sql.exec("INSERT INTO kv (k, v, at) VALUES ('claude', ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, at = excluded.at",
+      JSON.stringify(cu), Date.now());
+  }
+
+  claude() {
+    const row = this.sql.exec("SELECT v FROM kv WHERE k = 'claude'").toArray()[0];
+    if (!row) return null;
+    const cu = JSON.parse(row.v), now = Math.round(Date.now() / 1000);
+    if (!cu.m7at || now - cu.m7at > 3 * 3600) { cu.m7 = -1; cu.m7r = 0; }
+    delete cu.m7at;
+    return cu;
+  }
+
   summary(limitMin, rate) {
     const row = this.sql.exec("SELECT secs FROM voice_usage WHERE day = ?", this.today()).toArray()[0];
     const min = row ? row.secs / 60 : 0;
@@ -305,6 +339,7 @@ export class Relay extends DurableObject {
       voice_min: +min.toFixed(1), voice_limit_min: +limitMin.toFixed(0), voice_usd: +(min * rate).toFixed(2),
       bot_tasks: this.countSince("tasks", midnight),
       team: team ? { ...JSON.parse(team.v), age_s: Math.round((Date.now() - team.at) / 1000) } : null,
+      claude: this.claude(),
     };
   }
 

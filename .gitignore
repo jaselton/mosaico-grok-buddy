@@ -77,3 +77,6 @@ components/app_clock/radar_map.h
 
 # Draft GitHub issues (posted from here)
 issues/
+
+# Hephaestion-style screens: system-font glyphs and product marks (tools/make_heph_assets.py)
+components/app_heph/heph_assets.h

@@ -122,6 +122,7 @@ typedef struct {
     uint16_t cal_scene, cal_canvas, cal_date, cal_allday, cal_when, cal_title, cal_sub, cal_upd;
     uint16_t cal_rt[4], cal_rn[4];
     uint16_t radar_scene, radar_canvas;
+    uint16_t claude_scene, claude_canvas, grok_scene, grok_canvas;   /* Hephaestion-style usage screens */
     /* Settings list and its pages (Vibe Mode style). Action ids are per scene. */
     uint16_t settings_scene, settings_wifi, settings_disp, settings_snd;
     uint16_t settings_act_done, settings_act_wifi, settings_act_disp, settings_act_snd, settings_act_about;
