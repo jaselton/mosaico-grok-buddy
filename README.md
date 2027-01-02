@@ -1,5 +1,11 @@
 # Grok Desk Buddy for ESP-Mosaico
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="launch-still.webp">
+  <img src="launch.webp" width="100%" alt="Mosaico Grok Buddy. An ESP-Mosaico voice project.">
+</picture>
+
+
 Big expressive Grok Bot-style eyes on the [ESP-Mosaico](https://github.com/esp-mosaico/esp-mosaico-vibe)'s
 480×480 round screen, that you can **talk to**. Say "Hey Grok" (or tap), speak,
 and Grok answers through the speaker while the eyes listen, think and talk. It
